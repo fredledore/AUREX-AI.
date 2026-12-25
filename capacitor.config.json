@@ -1,5 +1,9 @@
 {
   "appId": "com.aurexai.app",
   "appName": "AUREX AI",
-  "webDir": "dist"
+  "webDir": "dist",
+  "plugins": {
+    "App": {},
+    "Browser": {}
+  }
 }

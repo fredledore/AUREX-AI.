@@ -446,3 +446,25 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:max(env(safe-area-i
  .report-verdict-card>p,.report-finding-explanation,.report-check-copy small,.report-limitations li,.report-detail-grid span{color:#444!important}
  .report-finding-card{display:flex!important}
 }
+
+
+/* AUREX Signature launch animation */
+.splash-screen{z-index:9999;overflow:hidden;pointer-events:auto;background:radial-gradient(ellipse at 50% 46%,#171a20 0%,#0d0f12 38%,#090a0c 76%);color:#f1f2f4;opacity:1;visibility:visible}
+.splash-glow{position:absolute;width:270px;height:270px;border-radius:50%;background:radial-gradient(circle,rgba(197,207,222,.12),rgba(130,145,164,.045) 42%,transparent 72%);filter:blur(16px);animation:splashGlow 2.6s ease both}
+.splash-emblem{position:relative;width:104px;height:104px;display:grid;place-items:center;opacity:0;transform:translateY(12px) scale(.88);animation:splashEmblem .72s cubic-bezier(.2,.8,.2,1) .12s forwards}
+.splash-mark{width:82px!important;height:82px!important;border:1px solid rgba(205,215,230,.24)!important;border-radius:23px!important;background-color:#15191f!important;box-shadow:0 12px 42px rgba(0,0,0,.4),0 0 34px rgba(181,195,216,.10)!important}
+.splash-scanline{position:absolute;z-index:2;left:8px;right:8px;top:10px;height:2px;opacity:0;background:linear-gradient(90deg,transparent,rgba(230,237,247,.8),transparent);filter:blur(.3px);box-shadow:0 0 13px rgba(220,230,244,.65);animation:splashScan .8s ease .58s both}
+.splash-brand{position:relative;margin-top:24px;text-align:center;opacity:0;transform:translateY(9px);animation:splashWordmark .58s ease .72s forwards}
+.splash-wordmark{font:750 27px/1.1 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:5.5px;padding-left:5.5px;color:#f1f2f4}
+.splash-wordmark span{font-weight:450;color:#aeb6c3;letter-spacing:3px}
+.splash-tagline{margin-top:11px;font:600 9px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:2.5px;color:#858d99}
+.splash-baseline{position:absolute;bottom:calc(34px + env(safe-area-inset-bottom,0px));width:82px;height:1px;background:rgba(255,255,255,.09);overflow:hidden}
+.splash-baseline span{display:block;width:34%;height:100%;background:linear-gradient(90deg,transparent,#cbd3df,transparent);animation:splashProgress 1.2s ease .8s both}
+.splash-screen.hide{opacity:0;visibility:hidden;transition:opacity .42s ease,visibility .42s ease}
+@keyframes splashGlow{0%{opacity:0;transform:scale(.75)}35%{opacity:1}100%{opacity:.82;transform:scale(1.08)}}
+@keyframes splashEmblem{to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes splashScan{0%{opacity:0;transform:translateY(0)}18%{opacity:.95}100%{opacity:0;transform:translateY(84px)}}
+@keyframes splashWordmark{to{opacity:1;transform:translateY(0)}}
+@keyframes splashProgress{0%{transform:translateX(-110%)}100%{transform:translateX(310%)}}
+@media(max-width:390px){.splash-wordmark{font-size:25px;letter-spacing:5px}.splash-tagline{font-size:8px;letter-spacing:2px}}
+@media(prefers-reduced-motion:reduce){.splash-glow,.splash-emblem,.splash-scanline,.splash-brand,.splash-baseline span{animation:none!important;opacity:1!important;transform:none!important}}

@@ -3,7 +3,7 @@ name: AUREX AI Android build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feat/aurex-premium-foundation]
   pull_request:
     branches: [main]
 

@@ -170,7 +170,7 @@ async function saveLegalConsents() {
     document_version: LEGAL_VERSION,
     accepted_at: accepted.acceptedAt || new Date().toISOString()
   }));
-  const { error } = await supabase.from('legal_consents').insert(records);
+  const { error } = await supabase.from('aurex_legal_consents').upsert(records, { onConflict: 'user_id,document_type,document_version', ignoreDuplicates: true });
   if (error) {
     console.warn('AUREX consent record:', error);
     return;

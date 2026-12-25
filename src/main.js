@@ -14,6 +14,7 @@ const SYNC_TABLE = 'aurex_user_data';
 
 const MAX_FILES = 20;
 const MAX_FILE_SIZE = 500 * 1024 * 1024;
+const APP_VERSION = '0.2.0';
 
 function hasLegalConsent() {
   try {
@@ -49,7 +50,9 @@ const state = {
   legalReturnPage: 'auth',
   consentTerms: false,
   consentPrivacy: false,
-  consentPersonalData: false
+  consentPersonalData: false,
+  updateInfo: null,
+  updateChecking: false
 };
 
 function loadHistory() {
@@ -340,11 +343,37 @@ function recentCard(report) {
     '</button>';
 }
 
+
+function securityScore() {
+  if (!state.reports.length) return null;
+  const recent = state.reports.slice(0, 10);
+  const values = recent.map(report => {
+    const counts = report.counts || {};
+    const risk = Math.min(85, (counts.high || 0) * 22 + (counts.medium || 0) * 9 + (counts.low || 0) * 2);
+    const coveragePenalty = Math.min(12, (report.limitations || []).length * 2);
+    return Math.max(0, 100 - risk - coveragePenalty);
+  });
+  return Math.round(values.reduce((sum, value) => sum + value, 0) / values.length);
+}
+
+function quickSearchResults(query) {
+  const value = String(query || '').trim().toLowerCase();
+  if (!value) return [];
+  return state.reports.filter(report =>
+    String(report.name || '').toLowerCase().includes(value) ||
+    String(report.sha256 || '').toLowerCase().includes(value) ||
+    String(report.type?.label || '').toLowerCase().includes(value)
+  ).slice(0, 5);
+}
+
 function homePage() {
   const reports = state.reports.slice(0, 3);
   const totalFindings = state.reports.reduce((sum, item) => sum + (item.counts?.high || 0) + (item.counts?.medium || 0), 0);
+  const score = securityScore();
   const content = '<section class="greeting"><div class="eyebrow">PERSONAL FILE SECURITY</div><h1>Проверяйте спокойно.<br><span>Доверяйте фактам.</span></h1><p>Понятный анализ файлов и конкретные технические доказательства.</p></section>' +
     '<section class="protection-card"><div class="protection-icon">' + icon('shield', 25) + '</div><div class="protection-copy"><small>ЛОКАЛЬНЫЙ СКАНЕР</small><b>Готов к проверке</b><span>Файлы анализируются на этом устройстве</span></div><span class="ready-dot"></span></section>' +
+    '<section class="score-card"><div class="score-ring" style="--score:' + (score ?? 0) + '"><b>' + (score === null ? '—' : score) + '</b><small>/ 100</small></div><div class="score-copy"><small>AUREX SECURITY SCORE</small><b>' + (score === null ? 'Ожидает данных' : score >= 80 ? 'Хорошие результаты проверок' : score >= 55 ? 'Есть поводы для внимания' : 'Обнаружены значимые признаки') + '</b><span>' + (score === null ? 'Появится после первой проверки' : 'Индекс последних ' + Math.min(state.reports.length, 10) + ' отчётов · не гарантия безопасности') + '</span></div></section>' +
+    '<section class="quick-tools"><label class="search-field quick-search"><span>' + icon('search', 18) + '</span><input id="quick-search" type="search" placeholder="Поиск по имени, SHA-256 или формату" value="' + escapeHtml(state.quickSearch || '') + '"></label><div id="quick-search-results"></div><div class="quick-action-grid"><button data-page="scanner">' + icon('scan', 18) + '<span>Сканировать файл</span></button><button data-page="vault">' + icon('vault', 18) + '<span>История проверок</span></button><button data-page="update-center">' + icon('settings', 18) + '<span>Обновления</span></button></div></section>' +
     '<section class="stats-grid"><article class="stat-card"><small>Проверено файлов</small><b>' + state.reports.length + '</b><span>в этой истории</span></article><article class="stat-card"><small>Требуют внимания</small><b>' + totalFindings + '</b><span>серьёзные и средние признаки</span></article></section>' +
     '<section class="section-heading"><div><small>БЫСТРЫЙ ДОСТУП</small><h2>Проверка файла</h2></div><button class="text-button" data-page="scanner">Открыть сканер ' + icon('arrow', 15) + '</button></section>' +
     '<button class="upload-card" data-page="scanner"><span class="upload-icon">' + icon('upload', 23) + '</span><b>Выберите файл для анализа</b><span>APK · EXE · ZIP · PDF · документы и другие форматы</span><small>Поддерживается выбор нескольких файлов</small></button>' +
@@ -357,7 +386,7 @@ function homePage() {
 
 function fileRow(file, index) {
   const extension = file.name.split('.').pop().slice(0, 5).toUpperCase() || 'FILE';
-  return '<div class="queue-row"><span class="queue-ext">' + escapeHtml(extension) + '</span><span class="queue-meta"><b>' + escapeHtml(file.name) + '</b><small>' + formatBytes(file.size) + '</small></span><button class="icon-button small" data-remove-file="' + index + '" aria-label="Удалить файл">' + icon('close', 16) + '</button></div>';
+  return '<div class="queue-row"><span class="queue-ext">' + escapeHtml(extension) + '</span><span class="queue-meta"><b>' + escapeHtml(file.name) + '</b><small>' + formatBytes(file.size) + ' · ' + (file.size > 100 * 1024 * 1024 ? 'крупный файл' : 'готов к проверке') + '</small></span><span class="queue-controls"><button class="icon-button small" data-move-file="' + index + '" data-direction="up" aria-label="Выше" ' + (index === 0 || state.scanning ? 'disabled' : '') + '>↑</button><button class="icon-button small" data-move-file="' + index + '" data-direction="down" aria-label="Ниже" ' + (index === state.queue.length - 1 || state.scanning ? 'disabled' : '') + '>↓</button><button class="icon-button small" data-remove-file="' + index + '" aria-label="Удалить файл" ' + (state.scanning ? 'disabled' : '') + '>' + icon('close', 16) + '</button></span></div>';
 }
 
 function progressCard() {
@@ -370,7 +399,7 @@ function scannerPage() {
   const content = '<section class="page-intro"><div class="eyebrow">LOCAL STATIC INSPECTION</div><h1>Сканер файлов</h1><p>Проверка структуры, хеширование и поиск известных статических индикаторов. Файлы не отправляются в сеть.</p></section>' +
     '<section class="scanner-panel"><div class="panel-top"><div><small>ДОБАВЛЕНИЕ ФАЙЛОВ</small><h2>Выберите объекты анализа</h2></div><span class="panel-symbol">' + icon('scan', 23) + '</span></div>' +
     '<label class="drop-zone" for="file-picker" id="drop-zone"><span class="drop-symbol">' + icon('upload', 24) + '</span><b>Перетащите файлы сюда</b><span>или выберите их на устройстве</span><small>До ' + MAX_FILES + ' файлов · до ' + (MAX_FILE_SIZE / 1024 / 1024) + ' МБ каждый</small></label><input id="file-picker" type="file" multiple hidden>' +
-    (state.queue.length ? '<div class="queue-heading"><b>Очередь анализа</b><span>' + state.queue.length + ' файлов</span></div><div class="queue-list">' + state.queue.map(fileRow).join('') + '</div>' : '') +
+    (state.queue.length ? '<div class="queue-heading"><b>Очередь анализа</b><span>' + state.queue.length + ' файлов · последовательная проверка</span></div><div class="queue-list">' + state.queue.map(fileRow).join('') + '</div>' + (!state.scanning ? '<button class="text-button queue-clear" data-clear-queue>Очистить очередь</button>' : '') : '') +
     '<button class="primary-button scan-button" id="start-scan" ' + (!state.queue.length || state.scanning ? 'disabled' : '') + '>' + (state.scanning ? 'АНАЛИЗ...' : 'НАЧАТЬ ПРОВЕРКУ') + '<span>' + icon('arrow', 17) + '</span></button>' +
     (state.scanning ? progressCard() : '') + '</section>' +
     '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Приватность и ограничения</b></div><p>Файл обрабатывается локально. Сейчас доступны SHA-256, распознавание форматов, базовый разбор ZIP/APK и PE, PDF-маркеры и эвристический поиск строк. Облачные движки, YARA-базы и динамическая песочница ещё не подключены.</p></section>' +
@@ -583,9 +612,23 @@ function profilePage() {
     '<button data-page="settings">' + icon('settings', 19) + '<span><b>Настройки</b><small>Приватность и параметры</small></span>' + icon('arrow', 16) + '</button>' +
     '<button data-page="legal">' + icon('file', 19) + '<span><b>Документы</b><small>Соглашение и политика конфиденциальности</small></span>' + icon('arrow', 16) + '</button>' +
     '<button data-page="subscription">' + icon('lock', 19) + '<span><b>Подписка AUREX Premium</b><small>Тарифы и дополнительные возможности</small></span>' + icon('arrow', 16) + '</button>' +
+    '<button data-page="update-center">' + icon('settings', 19) + '<span><b>Центр обновлений</b><small>Версия приложения и новые релизы</small></span>' + icon('arrow', 16) + '</button>' +
     '</section>' +
     '<section class="about-card"><small>О ПРИЛОЖЕНИИ</small><b>AUREX AI <span>v0.2.0</span></b><p>Профессиональный анализ файлов с акцентом на прозрачные технические доказательства.</p><span class="about-note">Package: com.aurexai.app</span></section>';
   return shell(content, 'Профиль', 'Аккаунт и параметры');
+}
+
+
+function updateCenterPage() {
+  const info = state.updateInfo;
+  const status = state.updateChecking ? 'Проверяем наличие релиза…' : info?.status === 'available' ? 'Доступна новая версия' : info?.status === 'current' ? 'Установлена последняя опубликованная версия' : info?.status === 'none' ? 'Опубликованных релизов пока нет' : info?.status === 'error' ? 'Не удалось проверить обновления' : 'Проверка ещё не выполнялась';
+  const detail = info?.notes || info?.message || 'Проверка обращается к публичной странице релизов GitHub. Обновление не устанавливается автоматически.';
+  const version = info?.latest || 'Неизвестна';
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX UPDATE CENTER</div><h1>Центр обновлений</h1><p>Сведения о версии приложения и доступных опубликованных релизах.</p></section>' +
+    '<section class="update-card"><div class="update-mark">' + icon('shield', 25) + '</div><div><small>УСТАНОВЛЕННАЯ ВЕРСИЯ</small><h2>AUREX AI ' + APP_VERSION + '</h2><p>Локальный движок · версия приложения</p></div></section>' +
+    '<section class="update-status"><small>СОСТОЯНИЕ ОБНОВЛЕНИЙ</small><b>' + status + '</b><span>' + escapeHtml(detail) + '</span><div class="update-version-row"><span>Последний опубликованный релиз</span><b>' + escapeHtml(version) + '</b></div><button class="primary-button" data-check-updates ' + (state.updateChecking ? 'disabled' : '') + '>' + (state.updateChecking ? 'ПРОВЕРКА…' : 'ПРОВЕРИТЬ ОБНОВЛЕНИЯ') + '</button></section>' +
+    '<section class="method-card"><div class="method-title">' + icon('info', 18) + '<b>Как устанавливаются обновления</b></div><p>Центр проверяет опубликованные релизы репозитория. Он не загружает и не устанавливает APK автоматически. Перед установкой проверяйте источник и подпись пакета.</p></section>';
+  return shell(content, 'Обновления', 'Версии приложения и движка', true);
 }
 
 function analyticsPage() {
@@ -651,6 +694,7 @@ function render() {
   else if (state.page === 'settings') html = settingsPage();
   else if (state.page === 'notifications') html = notificationsPage();
   else if (state.page === 'subscription') html = subscriptionPage();
+  else if (state.page === 'update-center') html = updateCenterPage();
   else html = homePage();
   $('#app').innerHTML = html;
   bindEvents();
@@ -693,8 +737,7 @@ async function startScan() {
   if (state.scanning || !state.queue.length) return;
   state.scanning = true;
   const files = state.queue.slice();
-  state.queue = [];
-  state.progress = { percent: 0, stage: 'start', detail: 'Подготовка', current: 0, total: files.length, fileName: '' };
+  state.progress = { percent: 0, stage: 'start', detail: 'Подготовка очереди', current: 0, total: files.length, fileName: '' };
   render();
   let lastReport = null;
   try {
@@ -705,15 +748,25 @@ async function startScan() {
       state.progress.percent = 2;
       state.progress.detail = 'Чтение файла и определение формата';
       updateProgress(state.progress);
-      const report = await analyzeFile(file, info => {
-        state.progress.percent = Math.min(99, ((index / files.length) * 100) + (info.progress / files.length));
-        state.progress.detail = info.detail;
-        updateProgress(state.progress);
-      });
-      state.reports.unshift(report);
-      state.reports = state.reports.slice(0, 30);
-      persistHistory();
-      lastReport = report;
+      try {
+        const report = await analyzeFile(file, info => {
+          state.progress.percent = Math.min(99, ((index / files.length) * 100) + (info.progress / files.length));
+          state.progress.detail = info.detail;
+          updateProgress(state.progress);
+        });
+        state.reports.unshift(report);
+        state.reports = state.reports.slice(0, 30);
+        persistHistory();
+        lastReport = report;
+      } catch (fileError) {
+        console.error('AUREX file scan error:', file.name, fileError);
+        notify('Ошибка при проверке ' + file.name + '. Очередь продолжится.');
+      }
+      state.queue = files.slice(index + 1);
+      if (state.page === 'scanner') {
+        const queue = $('.queue-list');
+        if (queue) queue.innerHTML = state.queue.map(fileRow).join('');
+      }
     }
   } catch (error) {
     console.error('AUREX scan error:', error);
@@ -825,6 +878,51 @@ function bindEvents() {
     dropZone.addEventListener('drop', event => { event.preventDefault(); dropZone.classList.remove('drag'); addFiles(event.dataTransfer.files); });
   }
   $('#start-scan')?.addEventListener('click', startScan);
+  document.querySelectorAll('[data-move-file]').forEach(button => button.addEventListener('click', () => {
+    if (state.scanning) return;
+    const index = Number(button.dataset.moveFile);
+    const next = index + (button.dataset.direction === 'up' ? -1 : 1);
+    if (next < 0 || next >= state.queue.length) return;
+    [state.queue[index], state.queue[next]] = [state.queue[next], state.queue[index]];
+    render();
+  }));
+  document.querySelectorAll('[data-clear-queue]').forEach(button => button.addEventListener('click', () => {
+    if (state.scanning) return;
+    state.queue = [];
+    render();
+  }));
+  $('#quick-search')?.addEventListener('input', event => {
+    state.quickSearch = event.target.value;
+    const results = $('#quick-search-results');
+    if (!results) return;
+    const matches = quickSearchResults(state.quickSearch);
+    results.innerHTML = matches.length ? '<div class="quick-search-list">' + matches.map(report => '<button data-quick-report="' + escapeHtml(report.id) + '"><b>' + escapeHtml(report.name) + '</b><small>' + escapeHtml(report.type?.label || 'Файл') + ' · ' + formatDate(report.analyzedAt) + '</small></button>').join('') + '</div>' : (state.quickSearch.trim() ? '<div class="quick-search-empty">Совпадений в истории нет</div>' : '');
+    results.querySelectorAll('[data-quick-report]').forEach(button => button.addEventListener('click', () => { state.activeReportId = button.dataset.quickReport; go('report'); }));
+  });
+  $('#quick-search')?.dispatchEvent(new Event('input'));
+  document.querySelectorAll('[data-check-updates]').forEach(button => button.addEventListener('click', async () => {
+    if (state.updateChecking) return;
+    state.updateChecking = true;
+    render();
+    try {
+      const response = await fetch('https://api.github.com/repos/fredledore/AUREX-AI./releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+      if (response.status === 404) state.updateInfo = { status: 'none', latest: '—', message: 'GitHub пока не содержит опубликованного релиза. Сборки из Actions не считаются публичными релизами.' };
+      else if (!response.ok) throw new Error('GitHub API: HTTP ' + response.status);
+      else {
+        const release = await response.json();
+        const latest = String(release.tag_name || '').replace(/^v/i, '');
+        const currentParts = APP_VERSION.split('.').map(Number);
+        const latestParts = latest.split('.').map(Number);
+        const newer = latestParts.some((part, index) => part > (currentParts[index] || 0) && latestParts.slice(0, index).every((n, i) => n === (currentParts[i] || 0)));
+        state.updateInfo = { status: newer ? 'available' : 'current', latest: release.tag_name || latest, notes: String(release.name || release.body || 'Релиз опубликован. Откройте страницу релиза, чтобы изучить изменения.') .slice(0, 700), url: release.html_url };
+      }
+    } catch (error) {
+      state.updateInfo = { status: 'error', message: error?.message || 'Сетевая ошибка. Попробуйте позже.' };
+    } finally {
+      state.updateChecking = false;
+      render();
+    }
+  }));
   $('#ai-chat-form')?.addEventListener('submit', event => {
     event.preventDefault();
     const input = $('#ai-chat-input');

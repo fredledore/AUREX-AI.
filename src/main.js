@@ -39,6 +39,7 @@ const state = {
   syncStatus: 'off',
   syncTimer: null,
   legalDoc: 'agreement',
+  legalReturnPage: 'auth',
   consentTerms: false,
   consentPrivacy: false
 };
@@ -111,7 +112,7 @@ async function syncCloudData(showToast = false) {
       .maybeSingle();
     if (error) throw error;
     const remote = data?.payload || {};
-    const reports = mergeByKey(remote.reports || [], state.reports || [], item => item.id || item.sha256);
+    const reports = mergeByKey(remote.reports || [], state.reports || [], item => item.id || item.sha256)
       .sort((a, b) => new Date(b.analyzedAt || 0) - new Date(a.analyzedAt || 0))
       .slice(0, 30);
     const aiMessages = mergeByKey(remote.aiMessages || [], state.aiMessages || [],
@@ -295,9 +296,9 @@ function header(title, subtitle, back = false, action = '') {
 
 function shell(content, title, subtitle, back = false, action = '') {
   return '<div class="app-shell">' + header(title, subtitle, back, action) + '<main class="page-content">' + content + '</main>' +
-    '<nav class="bottom-nav" aria-label="Основная навигация">' +
+    (['welcome','legal','auth','legal-document'].includes(state.page) ? '' : '<nav class="bottom-nav" aria-label="Основная навигация">' +
       navItem('home', 'Главная', 'home') + navItem('scanner', 'Сканер', 'scan') + navItem('vault', 'Vault', 'vault') + navItem('ai', 'AI Analyst', 'spark') + navItem('profile', 'Профиль', 'user') +
-    '</nav><div id="toast" class="toast" role="status" aria-live="polite"></div></div>';
+    '</nav>') + '<div id="toast" class="toast" role="status" aria-live="polite"></div></div>';
 }
 
 function recentCard(report) {
@@ -702,6 +703,7 @@ function bindEvents() {
   }));
   document.querySelectorAll('[data-legal-doc]').forEach(button => button.addEventListener('click', () => {
     state.legalDoc = button.dataset.legalDoc;
+    state.legalReturnPage = state.page;
     go('legal-document');
   }));
   document.querySelectorAll('[data-consent]').forEach(input => input.addEventListener('change', () => {
@@ -842,7 +844,7 @@ function bindEvents() {
     notify('Настройки сохранены');
     if (state.page === 'settings') render();
   }));
-  $('[data-back]')?.addEventListener('click', () => go(state.page === 'finding' ? 'report' : state.page === 'report' ? 'vault' : 'profile'));
+  $('[data-back]')?.addEventListener('click', () => go(state.page === 'legal-document' ? state.legalReturnPage : state.page === 'finding' ? 'report' : state.page === 'report' ? 'vault' : 'profile'));
 }
 
 function showSplash() {

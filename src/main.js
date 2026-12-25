@@ -763,7 +763,14 @@ function bindEvents() {
     button.disabled = true;
     button.textContent = 'Подключение Google…';
     try { await signInWithGoogle(); }
-    catch (error) { notify(error?.message || 'Не удалось начать вход через Google'); render(); }
+    catch (error) {
+      notify(error?.message || 'Не удалось начать вход через Google');
+    } finally {
+      if (button.isConnected && state.page === 'auth') {
+        button.disabled = false;
+        button.innerHTML = '<span class="google-g">G</span><b>Продолжить с Google</b><span>' + icon('arrow', 17) + '</span>';
+      }
+    }
   }));
   document.querySelectorAll('[data-guest-mode]').forEach(button => button.addEventListener('click', () => {
     localStorage.setItem(GUEST_MODE_KEY, 'true');

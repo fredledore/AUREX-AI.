@@ -304,3 +304,14 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
 }
+
+/* Subtle Purple Glow launch screen and soft scan-button pulse */
+.splash-screen{position:fixed;z-index:100;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0b0c0f;animation:splash-glow 1.25s ease both}
+.splash-screen:before{content:"";position:absolute;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(132,113,183,.12),rgba(132,113,183,.035) 42%,transparent 72%);filter:blur(15px);pointer-events:none}
+.splash-mark{position:relative;width:58px;height:58px;display:grid;place-items:center;border:1px solid #625a7d;border-radius:17px;background:#17151e;color:#c6bbe8;font-size:31px;font-weight:760;letter-spacing:-2px;box-shadow:0 0 30px rgba(132,113,183,.12)}
+.splash-screen>b{position:relative;margin-top:15px;font-size:19px;letter-spacing:3px;font-weight:760}
+.splash-screen>small{position:relative;margin-top:5px;font-size:8px;letter-spacing:2.4px;color:#777382}
+.splash-screen.hide{opacity:0;visibility:hidden;transition:opacity .32s ease,visibility .32s}
+@keyframes splash-glow{0%{opacity:0}100%{opacity:1}}
+.scan-button:not(:disabled){animation:scan-button-pulse 3.2s ease-in-out infinite}
+@keyframes scan-button-pulse{0%,100%{box-shadow:0 5px 18px rgba(93,82,123,.10)}50%{box-shadow:0 5px 22px rgba(126,108,170,.20)}}

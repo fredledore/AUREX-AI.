@@ -449,6 +449,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:max(env(safe-area-i
 
 
 /* AUREX Signature launch animation */
+.splash-screen{animation:none!important}
+.splash-screen:before{display:none!important}
 .splash-screen{z-index:9999;overflow:hidden;pointer-events:auto;background:radial-gradient(ellipse at 50% 46%,#171a20 0%,#0d0f12 38%,#090a0c 76%);color:#f1f2f4;opacity:1;visibility:visible}
 .splash-glow{position:absolute;width:270px;height:270px;border-radius:50%;background:radial-gradient(circle,rgba(197,207,222,.12),rgba(130,145,164,.045) 42%,transparent 72%);filter:blur(16px);animation:splashGlow 2.6s ease both}
 .splash-emblem{position:relative;width:104px;height:104px;display:grid;place-items:center;opacity:0;transform:translateY(12px) scale(.88);animation:splashEmblem .72s cubic-bezier(.2,.8,.2,1) .12s forwards}

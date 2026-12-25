@@ -36,7 +36,8 @@ export async function signInWithGoogle() {
 
 export async function registerAuthDeepLinks(onError = () => {}) {
   if (!Capacitor.isNativePlatform()) return;
-  await App.addListener('appUrlOpen', async ({ url }) => {
+  const consumeUrl = async url => {
+    if (!url) return;
     try {
       const parsed = new URL(url);
       const params = new URLSearchParams(parsed.hash.replace(/^#/, '') || parsed.search.replace(/^\?/, ''));
@@ -44,10 +45,7 @@ export async function registerAuthDeepLinks(onError = () => {}) {
       const refreshToken = params.get('refresh_token');
       const code = params.get('code');
       if (accessToken && refreshToken) {
-        const { error } = await supabase.auth.setSession({
-          access_token: accessToken,
-          refresh_token: refreshToken
-        });
+        const { error } = await supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
         if (error) throw error;
       } else if (code) {
         const { error } = await supabase.auth.exchangeCodeForSession(code);
@@ -59,5 +57,8 @@ export async function registerAuthDeepLinks(onError = () => {}) {
     } catch (error) {
       onError(error instanceof Error ? error.message : 'Не удалось завершить вход');
     }
-  });
+  };
+  await App.addListener('appUrlOpen', ({ url }) => consumeUrl(url));
+  const launch = await App.getLaunchUrl();
+  if (launch?.url) await consumeUrl(launch.url);
 }

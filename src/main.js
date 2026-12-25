@@ -13,7 +13,7 @@ const GUEST_MODE_KEY = 'aurex-ai.guest-mode.v1';
 const SYNC_TABLE = 'aurex_user_data';
 
 const MAX_FILES = 20;
-const MAX_FILE_SIZE = 100 * 1024 * 1024;
+const MAX_FILE_SIZE = 500 * 1024 * 1024;
 
 function hasLegalConsent() {
   try {
@@ -669,7 +669,7 @@ function addFiles(fileList) {
   let added = 0;
   for (const file of incoming) {
     if (state.queue.length >= MAX_FILES) { notify('Можно добавить не более ' + MAX_FILES + ' файлов'); break; }
-    if (file.size > MAX_FILE_SIZE) { notify(file.name + ': превышен лимит 100 МБ'); continue; }
+    if (file.size > MAX_FILE_SIZE) { notify(file.name + ': превышен лимит ' + (MAX_FILE_SIZE / 1024 / 1024) + ' МБ'); continue; }
     if (state.queue.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) continue;
     state.queue.push(file);
     added += 1;

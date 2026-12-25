@@ -545,3 +545,58 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:max(env(safe-area-i
   .legal-text-card{padding:12px}
   .legal-text-card pre{font-size:10px}
 }
+
+
+/* AUREX 2.0 functional surfaces — preserve the existing visual theme */
+.score-card{display:flex;align-items:center;gap:15px;margin:12px 0;padding:15px;border:1px solid var(--line-soft);border-radius:14px;background:#121419}
+.score-ring{width:72px;height:72px;display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none;border-radius:50%;background:conic-gradient(#aab6c5 calc(var(--score)*1%),#30343c 0);position:relative;color:#e5e8ed}
+.score-ring:before{content:"";position:absolute;inset:5px;border-radius:50%;background:#121419}
+.score-ring b,.score-ring small{position:relative;z-index:1}
+.score-ring b{font-size:23px;line-height:1;font-weight:750}
+.score-ring small{font-size:8px;color:var(--muted-2);margin-top:3px}
+.score-copy{display:flex;flex-direction:column;gap:5px;min-width:0}
+.score-copy>small,.update-card small,.update-status>small{font-size:8px;letter-spacing:1.35px;font-weight:750;color:var(--muted-2)}
+.score-copy>b{font-size:12px;font-weight:680}
+.score-copy>span{font-size:9px;line-height:1.5;color:var(--muted)}
+.quick-tools{margin-top:13px}
+.quick-search{height:48px}
+.quick-search input{font-size:11px}
+.quick-action-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin-top:9px}
+.quick-action-grid button{min-height:68px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:8px 4px;border:1px solid var(--line-soft);border-radius:11px;background:#121419;color:#b9c1ce;cursor:pointer;transition:transform .18s ease,border-color .18s ease,background .18s ease}
+.quick-action-grid button span{font-size:9px;color:#c5c8cf;text-align:center}
+.quick-search-list{display:flex;flex-direction:column;gap:5px;margin-top:7px;padding:7px;border:1px solid var(--line-soft);border-radius:11px;background:#121419}
+.quick-search-list button{display:flex;flex-direction:column;gap:4px;padding:9px;border:0;border-radius:7px;background:transparent;text-align:left;color:var(--text);cursor:pointer}
+.quick-search-list button+button{border-top:1px solid var(--line-soft)}
+.quick-search-list b{font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+.quick-search-list small,.quick-search-empty{font-size:9px;color:var(--muted)}
+.quick-search-empty{padding:10px 4px}
+.queue-controls{display:flex;align-items:center;gap:3px;flex:none}
+.queue-controls .icon-button:disabled{opacity:.28;cursor:default}
+.queue-clear{margin:8px 0 0 auto;display:flex}
+.update-card{display:flex;align-items:center;gap:13px;padding:16px;border:1px solid var(--line-soft);border-radius:14px;background:#121419}
+.update-mark{width:47px;height:47px;display:grid;place-items:center;flex:none;border:1px solid #3a404a;border-radius:13px;background:#1a1e25;color:#bdc7d4}
+.update-card>div:last-child{min-width:0}
+.update-card h2{font-size:16px;margin:5px 0;font-weight:720}
+.update-card p{font-size:9px;color:var(--muted);margin:0}
+.update-status{margin-top:12px;padding:16px;border:1px solid var(--line-soft);border-radius:13px;background:#121419}
+.update-status>b{display:block;font-size:13px;margin:9px 0 7px}
+.update-status>span{display:block;font-size:10px;line-height:1.6;color:var(--muted)}
+.update-version-row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:15px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.update-version-row span{font-size:9px;color:var(--muted)}
+.update-version-row b{font-size:10px}
+.update-status .primary-button{margin-top:15px}
+.queue-row,.recent-card,.vault-card,.profile-menu>button,.settings-action-list button,.report-finding-card,.notification-row,.ai-shortcut,.upload-card,.drop-zone,.primary-button,.secondary-button,.icon-button{transition:transform .16s ease,border-color .18s ease,background .18s ease,box-shadow .18s ease}
+button:active:not(:disabled){transform:scale(.985)}
+.quick-action-grid button:hover,.quick-search-list button:hover{border-color:#59616d;background:#191d24}
+.update-status .primary-button:disabled{opacity:.5}
+@media(prefers-reduced-motion:no-preference){
+  .score-ring{animation:score-in .55s cubic-bezier(.2,.8,.2,1) both}
+  .score-card,.update-card,.update-status{animation:surface-in .28s ease-out both}
+  @keyframes score-in{from{opacity:.35;transform:scale(.88) rotate(-12deg)}to{opacity:1;transform:scale(1) rotate(0)}}
+  @keyframes surface-in{from{opacity:.5;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+}
+@media(prefers-reduced-motion:reduce){
+  .score-ring,.score-card,.update-card,.update-status{animation:none!important}
+  button,.queue-row,.recent-card,.vault-card{transition:none!important}
+}
+@media(max-width:390px){.quick-action-grid button span{font-size:8px}.score-card{padding:12px}.score-ring{width:66px;height:66px}}

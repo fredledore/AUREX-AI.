@@ -1,0 +1,4 @@
+project_id = "fslmcxlsfmqbdpprryob"
+
+[functions.aurex-ai-chat]
+verify_jwt = false

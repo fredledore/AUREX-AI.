@@ -17,7 +17,9 @@ const state = {
   scanning: false,
   search: '',
   toast: '',
-  settings: loadSettings()
+  settings: loadSettings(),
+  aiMessages: loadAiMessages(),
+  aiSending: false
 };
 
 function loadHistory() {
@@ -29,6 +31,22 @@ function loadHistory() {
 
 function loadSettings() {
   try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { return {}; }
+}
+
+const AI_STORAGE_KEY = 'aurex-ai.chat.v1';
+const SUPABASE_URL = 'https://fslmcxlsfmqbdpprryob.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_GZfkLy4MKqhQdDbjN520iQ_z_Ykbaw4';
+
+function loadAiMessages() {
+  try {
+    const value = JSON.parse(localStorage.getItem(AI_STORAGE_KEY) || '[]');
+    return Array.isArray(value) ? value.slice(-40) : [];
+  } catch { return []; }
+}
+
+function persistAiMessages() {
+  try { localStorage.setItem(AI_STORAGE_KEY, JSON.stringify(state.aiMessages.slice(-40))); }
+  catch { notify('Не удалось сохранить историю AI-чата'); }
 }
 
 function persistHistory() {
@@ -230,16 +248,87 @@ function vaultPage() {
   return shell(content, 'Security Vault', 'Файлы и отчёты');
 }
 
+function compactReport(report) {
+  if (!report) return null;
+  return {
+    name: report.name,
+    type: report.type?.label,
+    size: report.size,
+    sha256: report.sha256,
+    verdict: report.verdict,
+    counts: report.counts,
+    findings: (report.findings || []).slice(0, 35).map(item => ({
+      title: item.title, severity: item.severity, source: item.source,
+      explanation: item.explanation, evidence: item.evidence, offset: item.offset
+    })),
+    archive: report.archive ? {
+      total: report.archive.total,
+      apkLike: report.archive.apkLike,
+      hasManifest: report.archive.hasManifest,
+      entries: (report.archive.entries || []).slice(0, 40).map(item => item.name)
+    } : undefined,
+    pe: report.pe ? {
+      valid: report.pe.valid, sectionCount: report.pe.sectionCount,
+      sections: (report.pe.sections || []).slice(0, 30).map(item => item.name),
+      imports: (report.pe.imports || []).slice(0, 40)
+    } : undefined,
+    limitations: (report.limitations || []).slice(0, 20)
+  };
+}
+
+function aiMessageHtml(message) {
+  return '<article class="ai-message ' + (message.role === 'user' ? 'user' : 'assistant') + '">' +
+    '<small>' + (message.role === 'user' ? 'ВЫ' : 'AUREX AI') + '</small>' +
+    '<p>' + escapeHtml(message.content).replace(/\n/g, '<br>') + '</p></article>';
+}
+
 function aiPage() {
   const report = activeReport();
-  const context = report ? '<div class="ai-context"><span class="ai-context-icon">' + icon('file', 17) + '</span><div><small>ПОСЛЕДНИЙ ОТЧЁТ</small><b>' + escapeHtml(report.name) + '</b><span>' + (report.findings?.length || 0) + ' признаков · ' + verdictText(report) + '</span></div><button class="text-button" data-report="' + escapeHtml(report.id) + '">Открыть</button></div>' : '';
-  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX INTELLIGENCE</div><h1>AI Analyst</h1><p>Помощник для понимания результатов проверки и технических доказательств.</p></section>' +
-    '<section class="ai-status-card"><span class="ai-status-mark">' + icon('spark', 22) + '</span><div><b>Аналитический интерфейс подготовлен</b><p>Серверная модель ИИ ещё не подключена. Я не буду выдавать заранее заготовленные ответы за реальный AI-анализ.</p><span class="status-pill warning">AI API не подключён</span></div></section>' +
+  const context = report ? '<div class="ai-context"><span class="ai-context-icon">' + icon('file', 17) + '</span><div><small>КОНТЕКСТ ПРОВЕРКИ</small><b>' + escapeHtml(report.name) + '</b><span>' + (report.findings?.length || 0) + ' признаков · ' + verdictText(report) + '</span></div><button class="text-button" data-report="' + escapeHtml(report.id) + '">Открыть</button></div>' : '';
+  const messages = state.aiMessages.length
+    ? state.aiMessages.map(aiMessageHtml).join('')
+    : '<div class="ai-welcome"><span class="ai-status-mark">' + icon('spark', 22) + '</span><b>Чем могу помочь?</b><p>Задайте вопрос о безопасности файла, APK, моде или попросите объяснить результат последней проверки.</p></div>';
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX INTELLIGENCE</div><h1>AI Analyst</h1><p>Технический помощник по анализу файлов и результатов проверки.</p></section>' +
+    '<div class="ai-chat-toolbar"><span class="status-pill ' + (state.aiSending ? 'warning' : 'neutral') + '">' + (state.aiSending ? 'Формируется ответ…' : 'Серверный AI-чат') + '</span><button class="text-button" data-clear-ai-chat ' + (!state.aiMessages.length || state.aiSending ? 'disabled' : '') + '>Очистить чат</button></div>' +
     context +
-    '<section class="ai-capabilities"><small>ЧТО БУДЕТ ДОСТУПНО ПОСЛЕ ПОДКЛЮЧЕНИЯ СЕРВЕРА</small><div>' + icon('check', 16) + '<span>Объяснение каждой найденной функции и строки кода</span></div><div>' + icon('check', 16) + '<span>Ответы с опорой на результаты сканирования</span></div><div>' + icon('check', 16) + '<span>Сопоставление признаков без выдуманных угроз</span></div></section>' +
-    '<div class="ai-compose disabled"><span>' + icon('message', 18) + '</span><input disabled placeholder="AI-чат станет доступен после подключения API"><button disabled>' + icon('arrow', 17) + '</button></div>' +
-    '<p class="fine-print">Для подключения потребуется защищённый сервер. Ключи поставщика ИИ нельзя хранить внутри Android-приложения.</p>';
+    '<section class="ai-chat-window" aria-live="polite">' + messages + (state.aiSending ? '<article class="ai-message assistant"><small>AUREX AI</small><p class="ai-typing">Анализирую запрос…</p></article>' : '') + '</section>' +
+    '<form class="ai-compose" id="ai-chat-form"><textarea id="ai-chat-input" rows="2" maxlength="2000" placeholder="Напишите вопрос…" ' + (state.aiSending ? 'disabled' : '') + '></textarea><button type="submit" aria-label="Отправить сообщение" ' + (state.aiSending ? 'disabled' : '') + '>' + icon('arrow', 18) + '</button></form>' +
+    '<p class="fine-print">В чат передаются текст сообщений и краткий технический отчёт, если он выбран. Сам файл и его содержимое не отправляются. Не используйте AI-ответ как единственное подтверждение безопасности.</p>';
   return shell(content, 'AI Analyst', 'Контекстный анализ');
+}
+
+async function sendAiMessage(text) {
+  const question = String(text || '').trim();
+  if (state.aiSending || question.length < 2) return;
+  state.aiMessages.push({ role: 'user', content: question.slice(0, 2000), at: Date.now() });
+  state.aiMessages = state.aiMessages.slice(-40);
+  state.aiSending = true;
+  persistAiMessages();
+  render();
+  try {
+    const response = await fetch(SUPABASE_URL + '/functions/v1/aurex-ai-chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_PUBLISHABLE_KEY },
+      body: JSON.stringify({
+        messages: state.aiMessages.slice(-12).map(item => ({ role: item.role, content: item.content })),
+        report: compactReport(activeReport())
+      })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || 'AI-сервис временно недоступен (' + response.status + ')');
+    if (typeof data.answer !== 'string' || !data.answer.trim()) throw new Error('AI вернул пустой ответ');
+    state.aiMessages.push({ role: 'assistant', content: data.answer.trim(), at: Date.now() });
+    state.aiMessages = state.aiMessages.slice(-40);
+    persistAiMessages();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Не удалось связаться с AI-сервисом';
+    state.aiMessages.push({ role: 'assistant', content: 'Не удалось получить ответ: ' + message, at: Date.now(), error: true });
+    state.aiMessages = state.aiMessages.slice(-40);
+    persistAiMessages();
+  } finally {
+    state.aiSending = false;
+    render();
+  }
 }
 
 function profilePage() {
@@ -404,6 +493,19 @@ function bindEvents() {
     dropZone.addEventListener('drop', event => { event.preventDefault(); dropZone.classList.remove('drag'); addFiles(event.dataTransfer.files); });
   }
   $('#start-scan')?.addEventListener('click', startScan);
+  $('#ai-chat-form')?.addEventListener('submit', event => {
+    event.preventDefault();
+    const input = $('#ai-chat-input');
+    const value = input?.value || '';
+    if (input) input.value = '';
+    sendAiMessage(value);
+  });
+  document.querySelectorAll('[data-clear-ai-chat]').forEach(button => button.addEventListener('click', () => {
+    if (state.aiSending) return;
+    state.aiMessages = [];
+    persistAiMessages();
+    render();
+  }));
   document.querySelectorAll('[data-remove-file]').forEach(button => button.addEventListener('click', () => {
     state.queue.splice(Number(button.dataset.removeFile), 1);
     render();

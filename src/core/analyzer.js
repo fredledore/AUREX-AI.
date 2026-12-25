@@ -270,7 +270,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
   onProgress({ stage: 'hash', progress: 18, detail: 'Вычисление SHA-256' });
   const digest = await crypto.subtle.digest('SHA-256', fullBytes);
   const sha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
-  const type = detectFileType(file.name, firstChunk);
+  let type = detectFileType(file.name, firstChunk);
   onProgress({ stage: 'structure', progress: 38, detail: 'Определение структуры файла' });
 
   let archive = null;
@@ -278,6 +278,18 @@ export async function analyzeFile(file, onProgress = () => {}) {
   if (type.id === 'zip') {
     archive = await parseZip(file, fullBytes);
     if (archive.valid) {
+      if (archive.apkLike) {
+        type = { id: 'apk', label: 'Android APK', family: 'android' };
+        const dexEntries = archive.entries.filter(entry => /^classes(?:\\d+)?\\.dex$/.test(entry.name)).slice(0, 4);
+        for (const dexEntry of dexEntries) {
+          if (dexEntry.uncompressedSize > 16 * 1024 * 1024) continue;
+          const dexBytes = await readZipEntry(fullBytes, dexEntry);
+          if (dexBytes) {
+            const dexStrings = [...getPrintableStrings(dexBytes.subarray(0, MAX_STRING_SCAN_BYTES), 0, 5), ...getUtf16LeStrings(dexBytes.subarray(0, MAX_STRING_SCAN_BYTES), 0, 6)];
+            scanStrings(dexStrings, dexEntry.name, findings);
+          }
+        }
+      }
       const suspicious = archive.entries.filter(entry => /(^|\/)\.\.(\/|$)/.test(entry.name) || /\.(pdf|jpg|png|txt|docx?)\.(exe|scr|bat|cmd|js|vbs)$/i.test(entry.name) || /\.(exe|dll|scr|bat|cmd|ps1|vbs|js)$/i.test(entry.name));
       for (const entry of suspicious.slice(0, 30)) {
         const pathTraversal = /(^|\/)\.\.(\/|$)/.test(entry.name);

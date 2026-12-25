@@ -4,6 +4,10 @@ import { analyzeFile, escapeHtml, formatBytes } from './core/analyzer.js';
 const $ = selector => document.querySelector(selector);
 const STORAGE_KEY = 'aurex-ai.history.v1';
 const SETTINGS_KEY = 'aurex-ai.settings.v1';
+const AI_STORAGE_KEY = 'aurex-ai.chat.v1';
+const SUPABASE_URL = 'https://fslmcxlsfmqbdpprryob.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_GZfkLy4MKqhQdDbjN520iQ_z_Ykbaw4';
+
 const MAX_FILES = 20;
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
@@ -32,10 +36,6 @@ function loadHistory() {
 function loadSettings() {
   try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { return {}; }
 }
-
-const AI_STORAGE_KEY = 'aurex-ai.chat.v1';
-const SUPABASE_URL = 'https://fslmcxlsfmqbdpprryob.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_GZfkLy4MKqhQdDbjN520iQ_z_Ykbaw4';
 
 function loadAiMessages() {
   try {

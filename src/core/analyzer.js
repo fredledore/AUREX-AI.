@@ -3,14 +3,14 @@ const MAX_STRING_SCAN_BYTES = 8 * 1024 * 1024;
 
 const SIGNATURE_RULES = [
   { id: 'win-process-injection', severity: 'high', title: 'Возможность внедрения в процесс Windows', patterns: [/VirtualAllocEx/i, /WriteProcessMemory/i, /CreateRemoteThread/i], explanation: 'Эти API могут использоваться для внедрения кода в другой процесс. Сами по себе они встречаются и в легитимных отладчиках, установщиках и защитном ПО.' },
-  { id: 'encoded-powershell', severity: 'high', title: 'Команда PowerShell с кодированием', patterns: [/powershell(?:\.exe)?\s+-[^\\r\\n]{0,40}(?:enc|encodedcommand)\b/i], explanation: 'Кодированная команда затрудняет просмотр сценария. Для вывода о вредоносности нужен анализ декодированного содержимого и контекста запуска.' },
+  { id: 'encoded-powershell', severity: 'high', title: 'Команда PowerShell с кодированием', patterns: [/powershell(?:\.exe)?\s+-[^\r\n]{0,40}(?:enc|encodedcommand)\b/i], explanation: 'Кодированная команда затрудняет просмотр сценария. Для вывода о вредоносности нужен анализ декодированного содержимого и контекста запуска.' },
   { id: 'credential-access', severity: 'high', title: 'Строки, связанные с доступом к учётным данным', patterns: [/Login Data/i, /Local State/i, /passwords?\.txt/i, /credential[s]?/i], explanation: 'Строки могут указывать на работу с хранилищами учётных данных, но могут также быть частью легитимной функции импорта или резервного копирования.' },
   { id: 'dynamic-code', severity: 'medium', title: 'Динамическая загрузка или выполнение кода', patterns: [/DexClassLoader/i, /PathClassLoader/i, /System\.loadLibrary/i, /Runtime\.getRuntime\(\)\.exec/i, /ProcessBuilder/i], explanation: 'Динамическая загрузка и запуск процессов требуют внимания: важно проверить источник загружаемого кода и вызывающий метод.' },
   { id: 'accessibility-service', severity: 'medium', title: 'Использование Android Accessibility Service', patterns: [/BIND_ACCESSIBILITY_SERVICE/i, /AccessibilityService/i], explanation: 'Службы специальных возможностей могут законно помогать пользователям, но при злоупотреблении способны наблюдать за действиями и взаимодействовать с интерфейсом.' },
   { id: 'overlay-permission', severity: 'medium', title: 'Разрешение отображения поверх других окон', patterns: [/SYSTEM_ALERT_WINDOW/i, /TYPE_APPLICATION_OVERLAY/i], explanation: 'Оверлеи применяются в чат-пузырях и вспомогательных интерфейсах, но могут использоваться для фишинговых окон.' },
   { id: 'install-packages', severity: 'medium', title: 'Возможность инициировать установку пакетов', patterns: [/REQUEST_INSTALL_PACKAGES/i, /PackageInstaller/i], explanation: 'Приложение может запускать установку APK. Проверьте, откуда оно получает пакеты и запрашивает ли подтверждение пользователя.' },
   { id: 'boot-persistence', severity: 'medium', title: 'Запуск после загрузки устройства', patterns: [/RECEIVE_BOOT_COMPLETED/i, /BOOT_COMPLETED/i], explanation: 'Автозапуск бывает нужен мессенджерам и системным службам, но также может обеспечивать устойчивость нежелательного ПО.' },
-  { id: 'shell-download', severity: 'medium', title: 'Сочетание командной оболочки и сетевой загрузки', patterns: [/(?:curl|wget)[^\\r\\n]{0,120}(?:\||&&|;)[^\\r\\n]{0,80}(?:sh|bash)/i, /\/bin\/sh\s+-c/i], explanation: 'Загрузка данных с последующей передачей в оболочку опасна при недоверенном источнике. Проверьте URL, подпись и контекст выполнения.' },
+  { id: 'shell-download', severity: 'medium', title: 'Сочетание командной оболочки и сетевой загрузки', patterns: [/(?:curl|wget)[^\r\n]{0,120}(?:\||&&|;)[^\r\n]{0,80}(?:sh|bash)/i, /\/bin\/sh\s+-c/i], explanation: 'Загрузка данных с последующей передачей в оболочку опасна при недоверенном источнике. Проверьте URL, подпись и контекст выполнения.' },
   { id: 'base64-decoder', severity: 'low', title: 'Присутствует декодирование Base64', patterns: [/fromBase64String/i, /atob\s*\(/i], explanation: 'Base64 часто используется для обычной упаковки данных. Значимость зависит от того, что именно декодируется и как результат используется.' }
 ];
 
@@ -265,9 +265,10 @@ function severityScore(findings) {
 
 export async function analyzeFile(file, onProgress = () => {}) {
   const findings = [];
-  const firstChunk = new Uint8Array(await file.slice(0, Math.min(file.size, MAX_STRING_SCAN_BYTES)).arrayBuffer());
+  const fullBytes = new Uint8Array(await file.arrayBuffer());
+  const firstChunk = fullBytes.subarray(0, Math.min(file.size, MAX_STRING_SCAN_BYTES));
   onProgress({ stage: 'hash', progress: 18, detail: 'Вычисление SHA-256' });
-  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  const digest = await crypto.subtle.digest('SHA-256', fullBytes);
   const sha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
   const type = detectFileType(file.name, firstChunk);
   onProgress({ stage: 'structure', progress: 38, detail: 'Определение структуры файла' });
@@ -275,9 +276,8 @@ export async function analyzeFile(file, onProgress = () => {}) {
   let archive = null;
   let pe = null;
   if (type.id === 'zip') {
-    archive = await parseZip(file, firstChunk);
+    archive = await parseZip(file, fullBytes);
     if (archive.valid) {
-      if (archive.encrypted) addFinding(findings, { id: 'archive-encrypted', severity: 'info', title: 'Архив содержит зашифрованные записи', explanation: 'Содержимое зашифрованных записей недоступно для текущего локального анализа.', source: 'ZIP directory', offset: 0, evidence: 'Encrypted entries', kind: 'structure' });
       const suspicious = archive.entries.filter(entry => /(^|\/)\.\.(\/|$)/.test(entry.name) || /\.(pdf|jpg|png|txt|docx?)\.(exe|scr|bat|cmd|js|vbs)$/i.test(entry.name) || /\.(exe|dll|scr|bat|cmd|ps1|vbs|js)$/i.test(entry.name));
       for (const entry of suspicious.slice(0, 30)) {
         const pathTraversal = /(^|\/)\.\.(\/|$)/.test(entry.name);
@@ -290,7 +290,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
       if (archive.apkLike) addFinding(findings, { id: 'apk-container', severity: 'info', title: 'Подтверждена структура Android APK', explanation: 'Найден AndroidManifest.xml и один или несколько DEX-файлов. Это подтверждает структуру пакета, но ещё не означает, что код разобран полностью.', source: 'ZIP directory', offset: 0, evidence: 'AndroidManifest.xml + classes*.dex', kind: 'structure' });
       const manifest = archive.entries.find(entry => entry.name === 'AndroidManifest.xml');
       if (manifest && manifest.uncompressedSize <= 4 * 1024 * 1024) {
-        const manifestBytes = await readZipEntry(firstChunk, manifest);
+        const manifestBytes = await readZipEntry(fullBytes, manifest);
         if (manifestBytes) {
           const manifestStrings = [...getPrintableStrings(manifestBytes, 0, 4), ...getUtf16LeStrings(manifestBytes, 0, 4)];
           for (const permission of APK_PERMISSION_RULES) {
@@ -301,7 +301,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
       }
     }
   }
-  if (type.id === 'pe') pe = inspectPe(firstChunk, findings);
+  if (type.id === 'pe') pe = inspectPe(fullBytes, findings);
   if (type.id === 'pdf') inspectPdf(firstChunk, findings);
   onProgress({ stage: 'indicators', progress: 65, detail: 'Поиск статических индикаторов' });
   const strings = [...getPrintableStrings(firstChunk, 0, 5), ...getUtf16LeStrings(firstChunk, 0, 6)];

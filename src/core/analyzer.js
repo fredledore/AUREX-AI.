@@ -280,7 +280,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
     if (archive.valid) {
       if (archive.apkLike) {
         type = { id: 'apk', label: 'Android APK', family: 'android' };
-        const dexEntries = archive.entries.filter(entry => /^classes(?:\\d+)?\\.dex$/.test(entry.name)).slice(0, 4);
+        const dexEntries = archive.entries.filter(entry => /^classes(?:\d+)?\.dex$/.test(entry.name)).slice(0, 4);
         for (const dexEntry of dexEntries) {
           if (dexEntry.uncompressedSize > 16 * 1024 * 1024) continue;
           const dexBytes = await readZipEntry(fullBytes, dexEntry);

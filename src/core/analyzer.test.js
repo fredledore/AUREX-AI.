@@ -34,3 +34,68 @@ test('formats byte counts without producing invalid values', () => {
 test('escapes untrusted file-derived text for HTML output', () => {
   assert.equal(escapeHtml(`<script>alert("x")</script> & 'test'`), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; &#39;test&#39;');
 });
+
+
+import { analyzeFile } from './analyzer.js';
+
+const encoder = new TextEncoder();
+const u16 = (view, offset, value) => view.setUint16(offset, value, true);
+const u32 = (view, offset, value) => view.setUint32(offset, value, true);
+
+function makeStoredZip(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let localOffset = 0;
+  for (const [name, value] of Object.entries(entries)) {
+    const nameBytes = encoder.encode(name);
+    const data = typeof value === 'string' ? encoder.encode(value) : new Uint8Array(value);
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const lv = new DataView(local.buffer);
+    u32(lv, 0, 0x04034b50);
+    u16(lv, 4, 20);
+    u32(lv, 18, data.length);
+    u32(lv, 22, data.length);
+    u16(lv, 26, nameBytes.length);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    localParts.push(local);
+
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    u32(cv, 0, 0x02014b50);
+    u16(cv, 4, 20);
+    u16(cv, 6, 20);
+    u32(cv, 20, data.length);
+    u32(cv, 24, data.length);
+    u16(cv, 28, nameBytes.length);
+    u32(cv, 42, localOffset);
+    central.set(nameBytes, 46);
+    centralParts.push(central);
+    localOffset += local.length;
+  }
+  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  u32(ev, 0, 0x06054b50);
+  u16(ev, 8, centralParts.length);
+  u16(ev, 10, centralParts.length);
+  u32(ev, 12, centralSize);
+  u32(ev, 16, localOffset);
+  return new Blob([...localParts, ...centralParts, end], { type: 'application/zip' });
+}
+
+test('scans files nested inside ZIP containers', async () => {
+  const nested = makeStoredZip({
+    'readme.txt': 'ordinary archive member',
+    'payload.js': 'powershell -EncodedCommand SQBFAFgA'
+  });
+  const outer = makeStoredZip({
+    'bundle.zip': new Uint8Array(await nested.arrayBuffer()),
+    'notes.txt': 'hello'
+  });
+  Object.defineProperty(outer, 'name', { value: 'outer.zip' });
+  const report = await analyzeFile(outer);
+  const detection = report.findings.find(item => item.id === 'encoded-powershell');
+  assert.ok(detection, 'expected encoded PowerShell indicator inside nested ZIP');
+  assert.equal(detection.source, 'bundle.zip!payload.js');
+});

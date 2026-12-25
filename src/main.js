@@ -32,6 +32,7 @@ function loadSettings() {
 }
 
 function persistHistory() {
+  if (state.settings.storeHistory === false) return;
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.reports.slice(0, 30))); }
   catch { notify('Недостаточно места для сохранения истории'); }
 }
@@ -94,7 +95,7 @@ function notify(message) {
     toast.textContent = message;
     toast.classList.add('visible');
     window.clearTimeout(notify.timer);
-    notify.timer = window.setTimeout(() => toast.classList.remove('visible'), 2600);
+    notify.timer = window.setTimeout(() => { state.toast = ''; const current = $('#toast'); if (current) current.classList.remove('visible'); }, 2600);
   }
 }
 
@@ -455,4 +456,14 @@ function bindEvents() {
   $('[data-back]')?.addEventListener('click', () => go(state.page === 'finding' ? 'report' : state.page === 'report' ? 'vault' : 'profile'));
 }
 
+function showSplash() {
+  const splash = document.createElement('div');
+  splash.className = 'splash-screen';
+  splash.innerHTML = '<div class="splash-mark">A</div><b>AUREX</b><small>AI SECURITY</small>';
+  document.body.append(splash);
+  window.setTimeout(() => splash.classList.add('hide'), 920);
+  window.setTimeout(() => splash.remove(), 1280);
+}
+
+showSplash();
 render();

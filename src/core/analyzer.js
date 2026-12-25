@@ -362,6 +362,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
 
   let archive = null;
   let pe = null;
+  let archiveBudgetLimited = false;
   if (type.id === 'zip' && archiveCanBeParsed) {
     archive = await parseZipBlob(file);
     if (archive.valid) {
@@ -403,6 +404,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
   if (type.id === 'zip' && archive?.valid) {
     const budget = { entries: 0, bytes: 0, limited: false };
     await scanNestedArchive(file, archive, '', 0, budget, findings);
+    archiveBudgetLimited = budget.limited;
     if (budget.limited) findings.push({ id: 'archive-scan-budget', severity: 'info', title: 'Достигнут лимит глубокого анализа архива', explanation: 'Для защиты памяти и времени проверки дальнейшая распаковка ограничена общим бюджетом 128 МБ и глубиной до 3 уровней.', source: 'Лимиты анализатора', offset: 0, evidence: budget.entries + ' элементов; ' + budget.bytes + ' байт распаковано', kind: 'limitation' });
   }
   if (type.id === 'pe') pe = inspectPe(fullBytes, findings);
@@ -426,6 +428,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
   else if (type.id === 'zip' && (!archive || !archive.valid)) limitations.push('Не удалось корректно прочитать ZIP-каталог.');
   if (archive?.truncated) limitations.push(archive.note);
   if (archive?.note && !archive.truncated) limitations.push(archive.note);
+  if (archiveBudgetLimited) limitations.push('Глубокая проверка архива ограничена защитным бюджетом: до 3 уровней вложенности, 5000 элементов и 128 МБ распакованных данных; отдельный элемент более 16 МБ пропускается.');
   if (type.id === 'rar' || type.id === '7z' || type.id === 'gzip') limitations.push('Внутреннее содержимое этого формата пока не распаковывается локальным анализатором.');
   if (type.id === 'pe' && pe?.valid) limitations.push('PE-анализ пока ограничен заголовками, секциями и первичным списком импортов в доступной области первых 8 МБ; дизассемблирование не выполняется.');
   if (archive?.apkLike) limitations.push('DEX-код пока не декомпилируется; проверены структура контейнера, строки и доступные признаки манифеста.');

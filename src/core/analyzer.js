@@ -1,7 +1,7 @@
 import { sha256File } from './sha256.js';
 
-const MAX_ARCHIVE_BUFFER_BYTES = 128 * 1024 * 1024;
-const MAX_ARCHIVE_ENTRIES = 250;
+const MAX_ARCHIVE_BUFFER_BYTES = 500 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES = 5000;
 const MAX_STRING_SCAN_BYTES = 8 * 1024 * 1024;
 
 const SIGNATURE_RULES = [
@@ -125,61 +125,79 @@ export function detectFileType(fileName, bytes) {
   return { id: 'unknown', label: 'Неизвестный формат', family: 'unknown' };
 }
 
-async function parseZip(file, bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const min = Math.max(0, bytes.length - 65557);
+async function parseZipBlob(blob) {
+  const tailStart = Math.max(0, blob.size - 65557);
+  const tail = new Uint8Array(await blob.slice(tailStart).arrayBuffer());
+  const view = new DataView(tail.buffer, tail.byteOffset, tail.byteLength);
   let eocd = -1;
-  for (let i = bytes.length - 22; i >= min; i -= 1) {
+  for (let i = tail.length - 22; i >= 0; i -= 1) {
     if (readU32(view, i) === 0x06054b50) { eocd = i; break; }
   }
   if (eocd < 0) return { valid: false, entries: [], note: 'Не найдена запись конца ZIP-каталога.' };
+  const disk = readU16(view, eocd + 4);
+  const directoryDisk = readU16(view, eocd + 6);
+  const diskEntries = readU16(view, eocd + 8);
   const total = readU16(view, eocd + 10);
+  const directorySize = readU32(view, eocd + 12);
   const directoryOffset = readU32(view, eocd + 16);
+  if (disk || directoryDisk || diskEntries !== total) return { valid: false, entries: [], note: 'Многотомные ZIP-архивы пока не поддерживаются.' };
+  if (total === 0xffff || directorySize === 0xffffffff || directoryOffset === 0xffffffff) {
+    return { valid: false, entries: [], note: 'ZIP64 требует отдельного расширенного парсера; каталог не был проверен.' };
+  }
+  const maxDirectoryBytes = 32 * 1024 * 1024;
+  if (directorySize > maxDirectoryBytes || directoryOffset + directorySize > blob.size) {
+    return { valid: false, entries: [], note: 'ZIP-каталог превышает безопасный лимит чтения или выходит за границы файла.' };
+  }
+  const directory = new Uint8Array(await blob.slice(directoryOffset, directoryOffset + directorySize).arrayBuffer());
+  const directoryView = new DataView(directory.buffer, directory.byteOffset, directory.byteLength);
   const entries = [];
-  let cursor = directoryOffset;
+  let cursor = 0;
   for (let index = 0; index < Math.min(total, MAX_ARCHIVE_ENTRIES); index += 1) {
-    if (readU32(view, cursor) !== 0x02014b50 || cursor + 46 > bytes.length) break;
-    const flags = readU16(view, cursor + 8);
-    const method = readU16(view, cursor + 10);
-    const compressedSize = readU32(view, cursor + 20);
-    const uncompressedSize = readU32(view, cursor + 24);
-    const nameLength = readU16(view, cursor + 28);
-    const extraLength = readU16(view, cursor + 30);
-    const commentLength = readU16(view, cursor + 32);
-    const localOffset = readU32(view, cursor + 42);
-    const entryName = decode(bytes, cursor + 46, nameLength);
+    if (cursor + 46 > directory.length || readU32(directoryView, cursor) !== 0x02014b50) break;
+    const flags = readU16(directoryView, cursor + 8);
+    const method = readU16(directoryView, cursor + 10);
+    const compressedSize = readU32(directoryView, cursor + 20);
+    const uncompressedSize = readU32(directoryView, cursor + 24);
+    const nameLength = readU16(directoryView, cursor + 28);
+    const extraLength = readU16(directoryView, cursor + 30);
+    const commentLength = readU16(directoryView, cursor + 32);
+    const localOffset = readU32(directoryView, cursor + 42);
+    const end = cursor + 46 + nameLength + extraLength + commentLength;
+    if (end > directory.length) break;
+    const entryName = decode(directory, cursor + 46, nameLength);
     entries.push({ name: entryName, flags, encrypted: Boolean(flags & 1), method, compressedSize, uncompressedSize, localOffset });
-    cursor += 46 + nameLength + extraLength + commentLength;
+    cursor = end;
   }
   const names = entries.map(entry => entry.name.toLowerCase());
   return {
-    valid: true,
+    valid: entries.length > 0 || total === 0,
     total,
     entries,
     truncated: total > entries.length,
-    apkLike: names.includes('androidmanifest.xml') && names.some(name => /^classes(?:\d+)?\.dex$/.test(name)),
+    apkLike: names.includes('androidmanifest.xml') && names.some(name => /^classes(?:\\d+)?\\.dex$/.test(name)),
     officeMacros: names.some(name => name.endsWith('vbaproject.bin')),
     hasManifest: names.includes('androidmanifest.xml'),
-    note: total > MAX_ARCHIVE_ENTRIES ? 'Показаны первые ' + MAX_ARCHIVE_ENTRIES + ' записей из ' + total + '.' : ''
+    note: total > entries.length ? 'Показаны первые ' + entries.length + ' записей из ' + total + '.' : ''
   };
 }
 
-async function readZipEntry(bytes, entry, maxOutputBytes = 16 * 1024 * 1024) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const offset = entry.localOffset;
-  if (!Number.isSafeInteger(offset) || offset < 0 || readU32(view, offset) !== 0x04034b50) return null;
+async function readZipEntry(blob, entry, maxOutputBytes = 16 * 1024 * 1024) {
+  if (!Number.isSafeInteger(entry.localOffset) || entry.localOffset < 0 || entry.localOffset + 30 > blob.size) return null;
   if (!Number.isSafeInteger(entry.compressedSize) || !Number.isSafeInteger(entry.uncompressedSize)) return null;
-  if (entry.uncompressedSize > maxOutputBytes || entry.compressedSize > bytes.length) return null;
-  const nameLength = readU16(view, offset + 26);
-  const extraLength = readU16(view, offset + 28);
-  const start = offset + 30 + nameLength + extraLength;
+  if (entry.encrypted || entry.uncompressedSize > maxOutputBytes || entry.compressedSize > maxOutputBytes) return null;
+  const header = new Uint8Array(await blob.slice(entry.localOffset, entry.localOffset + 30).arrayBuffer());
+  const view = new DataView(header.buffer, header.byteOffset, header.byteLength);
+  if (readU32(view, 0) !== 0x04034b50) return null;
+  const nameLength = readU16(view, 26);
+  const extraLength = readU16(view, 28);
+  const start = entry.localOffset + 30 + nameLength + extraLength;
   const end = start + entry.compressedSize;
-  if (start < offset || end < start || end > bytes.length) return null;
-  const compressed = bytes.slice(start, end);
-  if (entry.method === 0) return compressed.length <= maxOutputBytes ? compressed : null;
+  if (start < entry.localOffset || end < start || end > blob.size) return null;
+  const compressedBlob = blob.slice(start, end);
+  if (entry.method === 0) return new Uint8Array(await compressedBlob.arrayBuffer());
   if (entry.method !== 8 || typeof DecompressionStream === 'undefined') return null;
   try {
-    const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    const stream = compressedBlob.stream().pipeThrough(new DecompressionStream('deflate-raw'));
     const reader = stream.getReader();
     const chunks = [];
     let total = 0;
@@ -195,13 +213,51 @@ async function readZipEntry(bytes, entry, maxOutputBytes = 16 * 1024 * 1024) {
     }
     const output = new Uint8Array(total);
     let cursor = 0;
-    for (const chunk of chunks) {
-      output.set(chunk, cursor);
-      cursor += chunk.byteLength;
-    }
+    for (const chunk of chunks) { output.set(chunk, cursor); cursor += chunk.byteLength; }
     return output;
-  } catch {
-    return null;
+  } catch { return null; }
+}
+
+async function scanNestedArchive(blob, archive, prefix, depth, budget, findings) {
+  if (depth > 3 || !archive?.valid) return;
+  for (const entry of archive.entries) {
+    if (budget.entries >= 5000) { budget.limited = true; return; }
+    budget.entries += 1;
+    const source = prefix ? prefix + '!' + entry.name : entry.name;
+    const traversal = /(^|\\/)\\.\\.(\\/|$)/.test(entry.name);
+    const executable = /\\.(exe|dll|scr|bat|cmd|ps1|vbs|js|jar|apk|dex)$/i.test(entry.name);
+    if (traversal || executable) {
+      addFinding(findings, {
+        id: traversal ? 'archive-path-traversal' : 'archive-executable',
+        severity: traversal ? 'high' : 'low',
+        title: traversal ? 'Путь с выходом за пределы каталога' : 'Исполняемый или сценарный файл внутри архива',
+        explanation: traversal ? 'Имя элемента содержит сегмент ../. При небезопасной распаковке это может привести к записи за пределами целевой папки.' : 'Архив содержит исполняемый или сценарный файл. Его наличие само по себе не доказывает вредоносность.',
+        source, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry'
+      });
+    }
+    if (entry.encrypted) {
+      addFinding(findings, { id: 'zip-encrypted-entry', severity: 'info', title: 'Запись архива зашифрована', explanation: 'Элемент нельзя проверить без пароля; результат анализа неполный.', source, offset: entry.localOffset, evidence: 'Зашифрованная ZIP-запись', kind: 'archive-entry' });
+      continue;
+    }
+    const nestedZip = /\\.(zip|apk|jar|docx|xlsx|pptx|docm|xlsm|pptm)$/i.test(entry.name);
+    const scannable = /\\.(txt|js|mjs|cjs|html?|xml|json|ya?ml|ps1|bat|cmd|vbs|sh|py|php|dex|bin|so|dll|exe|pdf)$/i.test(entry.name);
+    if ((!nestedZip && !scannable) || entry.uncompressedSize > 16 * 1024 * 1024 || entry.compressedSize > 16 * 1024 * 1024) continue;
+    if (budget.bytes + entry.uncompressedSize > 128 * 1024 * 1024) { budget.limited = true; return; }
+    const bytes = await readZipEntry(blob, entry, 16 * 1024 * 1024);
+    if (!bytes) { budget.limited = true; continue; }
+    budget.bytes += bytes.byteLength;
+    if (nestedZip && depth < 3) {
+      const nestedBlob = new Blob([bytes]);
+      const nested = await parseZipBlob(nestedBlob);
+      if (nested.valid) {
+        addFinding(findings, { id: 'nested-archive', severity: 'info', title: 'Обнаружен вложенный архив', explanation: 'Вложенный контейнер распознан и его каталог проверен в пределах лимитов глубины и распаковки.', source, offset: entry.localOffset, evidence: nested.total + ' записей', kind: 'structure' });
+        await scanNestedArchive(nestedBlob, nested, source, depth + 1, budget, findings);
+      }
+    } else {
+      const strings = [...getPrintableStrings(bytes, 0, 5), ...getUtf16LeStrings(bytes, 0, 6)];
+      scanStrings(strings, source, findings);
+      if (/\\.pdf$/i.test(entry.name)) inspectPdf(bytes, findings);
+    }
   }
 }
 
@@ -295,22 +351,21 @@ export async function analyzeFile(file, onProgress = () => {}) {
   const sha256 = await sha256File(file);
   let type = detectFileType(file.name, firstChunk);
   const archiveCanBeParsed = type.id === 'zip' && file.size <= MAX_ARCHIVE_BUFFER_BYTES;
-  // Large files are never copied wholesale into WebView memory. ZIP parsing is
-  // temporarily bounded because the current directory parser needs random access.
-  const fullBytes = archiveCanBeParsed ? new Uint8Array(await file.arrayBuffer()) : firstChunk;
+  // ZIP central directories and members are read by Blob slices; the full archive is never copied into WebView memory.
+  const fullBytes = firstChunk;
   onProgress({ stage: 'structure', progress: 38, detail: 'Определение структуры файла' });
 
   let archive = null;
   let pe = null;
   if (type.id === 'zip' && archiveCanBeParsed) {
-    archive = await parseZip(file, fullBytes);
+    archive = await parseZipBlob(file);
     if (archive.valid) {
       if (archive.apkLike) {
         type = { id: 'apk', label: 'Android APK', family: 'android' };
         const dexEntries = archive.entries.filter(entry => /^classes(?:\d+)?\.dex$/.test(entry.name)).slice(0, 4);
         for (const dexEntry of dexEntries) {
           if (dexEntry.uncompressedSize > 16 * 1024 * 1024) continue;
-          const dexBytes = await readZipEntry(fullBytes, dexEntry, 16 * 1024 * 1024);
+          const dexBytes = await readZipEntry(file, dexEntry, 16 * 1024 * 1024);
           if (dexBytes) {
             const dexStrings = [...getPrintableStrings(dexBytes.subarray(0, MAX_STRING_SCAN_BYTES), 0, 5), ...getUtf16LeStrings(dexBytes.subarray(0, MAX_STRING_SCAN_BYTES), 0, 6)];
             scanStrings(dexStrings, dexEntry.name, findings);
@@ -329,7 +384,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
       if (archive.apkLike) addFinding(findings, { id: 'apk-container', severity: 'info', title: 'Подтверждена структура Android APK', explanation: 'Найден AndroidManifest.xml и один или несколько DEX-файлов. Это подтверждает структуру пакета, но ещё не означает, что код разобран полностью.', source: 'ZIP directory', offset: 0, evidence: 'AndroidManifest.xml + classes*.dex', kind: 'structure' });
       const manifest = archive.entries.find(entry => entry.name === 'AndroidManifest.xml');
       if (manifest && manifest.uncompressedSize <= 4 * 1024 * 1024) {
-        const manifestBytes = await readZipEntry(fullBytes, manifest, 4 * 1024 * 1024);
+        const manifestBytes = await readZipEntry(file, manifest, 4 * 1024 * 1024);
         if (manifestBytes) {
           const manifestStrings = [...getPrintableStrings(manifestBytes, 0, 4), ...getUtf16LeStrings(manifestBytes, 0, 4)];
           for (const permission of APK_PERMISSION_RULES) {
@@ -339,6 +394,11 @@ export async function analyzeFile(file, onProgress = () => {}) {
         }
       }
     }
+  }
+  if (type.id === 'zip' && archive?.valid) {
+    const budget = { entries: 0, bytes: 0, limited: false };
+    await scanNestedArchive(file, archive, '', 0, budget, findings);
+    if (budget.limited) findings.push({ id: 'archive-scan-budget', severity: 'info', title: 'Достигнут лимит глубокого анализа архива', explanation: 'Для защиты памяти и времени проверки дальнейшая распаковка ограничена общим бюджетом 128 МБ и глубиной до 3 уровней.', source: 'Лимиты анализатора', offset: 0, evidence: budget.entries + ' элементов; ' + budget.bytes + ' байт распаковано', kind: 'limitation' });
   }
   if (type.id === 'pe') pe = inspectPe(fullBytes, findings);
   if (type.id === 'pdf') inspectPdf(firstChunk, findings);
@@ -357,9 +417,10 @@ export async function analyzeFile(file, onProgress = () => {}) {
   const verdict = high ? 'attention' : medium ? 'review' : 'no-obvious';
   const limitations = [];
   if (file.size > MAX_STRING_SCAN_BYTES) limitations.push('Строковые индикаторы проверялись только в первых ' + (MAX_STRING_SCAN_BYTES / 1024 / 1024) + ' МБ файла.');
-  if (type.id === 'zip' && file.size > MAX_ARCHIVE_BUFFER_BYTES) limitations.push('ZIP-архив больше 128 МБ: выполнены потоковое хеширование и первичная проверка первых 8 МБ, но внутренний каталог пока не разбирался.');
+  if (type.id === 'zip' && file.size > MAX_ARCHIVE_BUFFER_BYTES) limitations.push('ZIP-архив превышает 500 МБ: проверены потоковый SHA-256 и первые 8 МБ; полный разбор контейнера не выполнялся.');
   else if (type.id === 'zip' && (!archive || !archive.valid)) limitations.push('Не удалось корректно прочитать ZIP-каталог.');
   if (archive?.truncated) limitations.push(archive.note);
+  if (archive?.note && !archive.truncated) limitations.push(archive.note);
   if (type.id === 'rar' || type.id === '7z' || type.id === 'gzip') limitations.push('Внутреннее содержимое этого формата пока не распаковывается локальным анализатором.');
   if (type.id === 'pe' && pe?.valid) limitations.push('PE-анализ пока ограничен заголовками, секциями и первичным списком импортов в доступной области первых 8 МБ; дизассемблирование не выполняется.');
   if (archive?.apkLike) limitations.push('DEX-код пока не декомпилируется; проверены структура контейнера, строки и доступные признаки манифеста.');

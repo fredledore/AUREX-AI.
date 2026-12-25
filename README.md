@@ -40,7 +40,7 @@ AI Analyst подключён к Supabase Edge Function `aurex-ai-chat`. Кли�
 
 1. В Google Cloud Console создайте OAuth Client ID для Web application и добавьте необходимые redirect URL из настроек Supabase.
 2. В Supabase Dashboard откройте Authentication → Sign In / Providers → Google, включите Google provider и укажите Web Client ID и Client Secret.
-3. В Supabase Authentication → URL Configuration добавьте `com.aurexai.app://auth/callback` в Additional Redirect URLs. Для веб-версии добавьте production origin приложения.
+3. В Supabase Authentication → URL Configuration добавьте `com.aurexai.app://auth/callback` в Additional Redirect URLs. Старый callback CRYPTEX `com.cryptexai.app://login-callback` оставьте для совместимости. Google Cloud OAuth callback остаётся `https://fslmcxlsfmqbdpprryob.supabase.co/auth/v1/callback`; добавлять туда AUREX custom scheme не нужно. Для веб-версии добавьте production origin приложения.
 4. Для Android OAuth проверьте подпись APK и настройку Android OAuth Client в Google Cloud, если используете native Google Credential flow. Текущая реализация открывает OAuth в системном браузере и возвращается через app deep link.
 5. Проверьте Google OAuth на реальной сборке: тестовый и release APK имеют разные сертификаты подписи.
 

@@ -1,45 +1,469 @@
 import './style.css';
+import { analyzeFile, escapeHtml, formatBytes } from './core/analyzer.js';
 
-const app = document.querySelector('#app');
-const state = { file: null, result: null, busy: false };
-const esc = s => String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-const size = n => n < 1024 ? `${n} B` : n < 1048576 ? `${(n/1024).toFixed(1)} KB` : `${(n/1048576).toFixed(2)} MB`;
+const $ = selector => document.querySelector(selector);
+const STORAGE_KEY = 'aurex-ai.history.v1';
+const SETTINGS_KEY = 'aurex-ai.settings.v1';
+const MAX_FILES = 20;
+const MAX_FILE_SIZE = 100 * 1024 * 1024;
+
+const state = {
+  page: 'home',
+  queue: [],
+  reports: loadHistory(),
+  activeReportId: null,
+  activeFindingIndex: null,
+  progress: { percent: 0, stage: 'Ожидание', detail: 'Добавьте файл для проверки', current: 0, total: 0, fileName: '' },
+  scanning: false,
+  search: '',
+  toast: '',
+  settings: loadSettings()
+};
+
+function loadHistory() {
+  try {
+    const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+    return Array.isArray(value) ? value.slice(0, 30) : [];
+  } catch { return []; }
+}
+
+function loadSettings() {
+  try { return JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}'); } catch { return {}; }
+}
+
+function persistHistory() {
+  if (state.settings.storeHistory === false) return;
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.reports.slice(0, 30))); }
+  catch { notify('Недостаточно места для сохранения истории'); }
+}
+
+function persistSettings() {
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+}
+
+function icon(name, size = 20) {
+  const paths = {
+    home: '<path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+    scan: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4M11 7v8M7 11h8"/>',
+    vault: '<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M4 6h16M8 3v18m6-11h3"/>',
+    spark: '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/>',
+    user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 21a7 7 0 0 1 14 0"/>',
+    shield: '<path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11z"/><path d="m9 12 2 2 4-4"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.7 1l-.3 1.9h-2.8l-.3-1.9a8 8 0 0 1-1.7-1l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-2l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.7-1l.3-1.9h2.8l.3 1.9a8 8 0 0 1 1.7 1l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 2z"/>',
+    chart: '<path d="M4 19V5M4 19h17"/><path d="m7 15 4-4 3 2 5-6"/>',
+    arrow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    back: '<path d="m15 18-6-6 6-6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    check: '<path d="m5 12 4 4L19 6"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+    lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
+    upload: '<path d="M12 16V4m-5 5 5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+    trash: '<path d="M3 6h18M8 6V4h8v2m3 0-1 15H6L5 6m4 4v7m6-7v7"/>',
+    message: '<path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/>'
+  };
+  return '<svg class="icon" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[name] || paths.info) + '</svg>';
+}
+
+function formatDate(value) {
+  try { return new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(value)); }
+  catch { return '—'; }
+}
+
+function verdictText(report) {
+  if (report.verdict === 'attention') return 'Требует внимания';
+  if (report.verdict === 'review') return 'Есть признаки для проверки';
+  return 'Явных признаков не выявлено';
+}
+
+function verdictClass(report) {
+  return report.verdict === 'attention' ? 'danger' : report.verdict === 'review' ? 'warning' : 'neutral';
+}
+
+function findingIcon(severity) {
+  return severity === 'high' ? '!' : severity === 'medium' ? '•' : severity === 'low' ? 'i' : '✓';
+}
+
+function notify(message) {
+  state.toast = message;
+  const toast = $('#toast');
+  if (toast) {
+    toast.textContent = message;
+    toast.classList.add('visible');
+    window.clearTimeout(notify.timer);
+    notify.timer = window.setTimeout(() => { state.toast = ''; const current = $('#toast'); if (current) current.classList.remove('visible'); }, 2600);
+  }
+}
+
+function activeReport() {
+  return state.reports.find(report => report.id === state.activeReportId) || state.reports[0] || null;
+}
+
+function navItem(page, label, iconName) {
+  return '<button class="nav-item ' + (state.page === page || (state.page === 'report' && page === 'vault') ? 'active' : '') + '" data-page="' + page + '">' + icon(iconName, 19) + '<span>' + label + '</span></button>';
+}
+
+function header(title, subtitle, back = false, action = '') {
+  return '<header class="topbar">' +
+    (back ? '<button class="icon-button back-button" data-back aria-label="Назад">' + icon('back') + '</button>' : '<button class="brand" data-page="home" aria-label="AUREX AI — главная"><span class="brand-mark">A</span><span class="brand-copy"><b>AUREX</b><small>AI SECURITY</small></span></button>') +
+    '<div class="topbar-title"><b>' + title + '</b><small>' + (subtitle || '') + '</small></div>' +
+    (action || '<button class="icon-button" data-page="notifications" aria-label="Уведомления">' + icon('bell', 19) + '</button>') +
+    '</header>';
+}
+
+function shell(content, title, subtitle, back = false, action = '') {
+  return '<div class="app-shell">' + header(title, subtitle, back, action) + '<main class="page-content">' + content + '</main>' +
+    '<nav class="bottom-nav" aria-label="Основная навигация">' +
+      navItem('home', 'Главная', 'home') + navItem('scanner', 'Сканер', 'scan') + navItem('vault', 'Vault', 'vault') + navItem('ai', 'AI Analyst', 'spark') + navItem('profile', 'Профиль', 'user') +
+    '</nav><div id="toast" class="toast" role="status" aria-live="polite"></div></div>';
+}
+
+function recentCard(report) {
+  return '<button class="recent-card" data-report="' + escapeHtml(report.id) + '">' +
+    '<span class="file-type-icon">' + icon('file', 18) + '</span>' +
+    '<span class="recent-info"><b>' + escapeHtml(report.name) + '</b><small>' + escapeHtml(report.type?.label || 'Файл') + ' · ' + formatDate(report.analyzedAt) + '</small></span>' +
+    '<span class="status-pill ' + verdictClass(report) + '">' + (report.verdict === 'attention' ? 'Внимание' : report.verdict === 'review' ? 'Проверить' : 'Без явных') + '</span>' +
+    '</button>';
+}
+
+function homePage() {
+  const reports = state.reports.slice(0, 3);
+  const totalFindings = state.reports.reduce((sum, item) => sum + (item.counts?.high || 0) + (item.counts?.medium || 0), 0);
+  const content = '<section class="greeting"><div class="eyebrow">PERSONAL FILE SECURITY</div><h1>Проверяйте спокойно.<br><span>Доверяйте фактам.</span></h1><p>Понятный анализ файлов и конкретные технические доказательства.</p></section>' +
+    '<section class="protection-card"><div class="protection-icon">' + icon('shield', 25) + '</div><div class="protection-copy"><small>ЛОКАЛЬНЫЙ СКАНЕР</small><b>Готов к проверке</b><span>Файлы анализируются на этом устройстве</span></div><span class="ready-dot"></span></section>' +
+    '<section class="stats-grid"><article class="stat-card"><small>Проверено файлов</small><b>' + state.reports.length + '</b><span>в этой истории</span></article><article class="stat-card"><small>Требуют внимания</small><b>' + totalFindings + '</b><span>серьёзные и средние признаки</span></article></section>' +
+    '<section class="section-heading"><div><small>БЫСТРЫЙ ДОСТУП</small><h2>Проверка файла</h2></div><button class="text-button" data-page="scanner">Открыть сканер ' + icon('arrow', 15) + '</button></section>' +
+    '<button class="upload-card" data-page="scanner"><span class="upload-icon">' + icon('upload', 23) + '</span><b>Выберите файл для анализа</b><span>APK · EXE · ZIP · PDF · документы и другие форматы</span><small>Поддерживается выбор нескольких файлов</small></button>' +
+    '<section class="section-heading recent-heading"><div><small>ВАША АКТИВНОСТЬ</small><h2>Последние проверки</h2></div><button class="text-button" data-page="vault">Все ' + icon('arrow', 15) + '</button></section>' +
+    (reports.length ? '<div class="recent-list">' + reports.map(recentCard).join('') + '</div>' : '<div class="empty-card"><span>' + icon('clock', 22) + '</span><b>Пока нет проверок</b><p>После первого анализа отчёт появится здесь.</p></div>') +
+    '<button class="ai-shortcut" data-page="ai"><span class="ai-shortcut-icon">' + icon('spark', 21) + '</span><span><b>AI Analyst</b><small>Разбор результатов и объяснение технических признаков</small></span>' + icon('arrow', 18) + '</button>' +
+    '<p class="fine-print">Локальная проверка не заменяет коммерческий антивирус. Отсутствие найденных индикаторов не гарантирует безопасность файла.</p>';
+  return shell(content, 'Обзор', 'Центр безопасности файлов');
+}
+
+function fileRow(file, index) {
+  const extension = file.name.split('.').pop().slice(0, 5).toUpperCase() || 'FILE';
+  return '<div class="queue-row"><span class="queue-ext">' + escapeHtml(extension) + '</span><span class="queue-meta"><b>' + escapeHtml(file.name) + '</b><small>' + formatBytes(file.size) + '</small></span><button class="icon-button small" data-remove-file="' + index + '" aria-label="Удалить файл">' + icon('close', 16) + '</button></div>';
+}
+
+function progressCard() {
+  return '<section class="progress-card"><div class="progress-top"><div><small>АНАЛИЗ ВЫПОЛНЯЕТСЯ</small><b>' + escapeHtml(state.progress.fileName) + '</b></div><strong>' + Math.round(state.progress.percent) + '%</strong></div>' +
+    '<div class="progress-track"><span style="width:' + state.progress.percent + '%"></span></div>' +
+    '<div class="progress-bottom"><span class="progress-pulse"></span><span>' + escapeHtml(state.progress.detail) + '</span><small>' + state.progress.current + ' / ' + state.progress.total + '</small></div></section>';
+}
+
+function scannerPage() {
+  const content = '<section class="page-intro"><div class="eyebrow">LOCAL STATIC INSPECTION</div><h1>Сканер файлов</h1><p>Проверка структуры, хеширование и поиск известных статических индикаторов. Файлы не отправляются в сеть.</p></section>' +
+    '<section class="scanner-panel"><div class="panel-top"><div><small>ДОБАВЛЕНИЕ ФАЙЛОВ</small><h2>Выберите объекты анализа</h2></div><span class="panel-symbol">' + icon('scan', 23) + '</span></div>' +
+    '<label class="drop-zone" for="file-picker" id="drop-zone"><span class="drop-symbol">' + icon('upload', 24) + '</span><b>Перетащите файлы сюда</b><span>или выберите их на устройстве</span><small>До ' + MAX_FILES + ' файлов · до ' + (MAX_FILE_SIZE / 1024 / 1024) + ' МБ каждый</small></label><input id="file-picker" type="file" multiple hidden>' +
+    (state.queue.length ? '<div class="queue-heading"><b>Очередь анализа</b><span>' + state.queue.length + ' файлов</span></div><div class="queue-list">' + state.queue.map(fileRow).join('') + '</div>' : '') +
+    '<button class="primary-button scan-button" id="start-scan" ' + (!state.queue.length || state.scanning ? 'disabled' : '') + '>' + (state.scanning ? 'АНАЛИЗ...' : 'НАЧАТЬ ПРОВЕРКУ') + '<span>' + icon('arrow', 17) + '</span></button>' +
+    (state.scanning ? progressCard() : '') + '</section>' +
+    '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Приватность и ограничения</b></div><p>Файл обрабатывается локально. Сейчас доступны SHA-256, распознавание форматов, базовый разбор ZIP/APK и PE, PDF-маркеры и эвристический поиск строк. Облачные движки, YARA-базы и динамическая песочница ещё не подключены.</p></section>' +
+    '<section class="supported-card"><small>ПОДДЕРЖИВАЕМЫЕ КАТЕГОРИИ</small><div class="format-tags"><span>APK / ZIP</span><span>EXE / DLL</span><span>PDF</span><span>ELF</span><span>Office</span><span>Scripts</span><span>Images</span><span>Other files</span></div></section>';
+  return shell(content, 'Сканер', 'Проверка на устройстве');
+}
+
+function reportSummary(report) {
+  const status = verdictText(report);
+  const summaryText = report.verdict === 'attention'
+    ? 'Обнаружены признаки высокого уровня важности. Это не окончательное подтверждение заражения; откройте доказательства ниже.'
+    : report.verdict === 'review'
+      ? 'Найдены функции или маркеры, требующие проверки контекста.'
+      : 'В рамках доступных локальных правил явных индикаторов не обнаружено. Полноценная антивирусная проверка не выполнялась.';
+  return '<section class="report-hero ' + verdictClass(report) + '"><div class="report-status-icon">' + icon(report.verdict === 'attention' ? 'info' : 'shield', 25) + '</div><div class="report-status-copy"><small>РЕЗУЛЬТАТ ЛОКАЛЬНОГО АНАЛИЗА</small><h2>' + status + '</h2><p>' + summaryText + '</p></div></section>';
+}
+
+function reportPage() {
+  const report = activeReport();
+  if (!report) return shell('<div class="empty-card"><b>Отчёт не найден</b><button class="primary-button" data-page="vault">Открыть историю</button></div>', 'Отчёт', 'Результаты анализа', true);
+  const findings = report.findings || [];
+  const count = report.counts || {};
+  const content = '<section class="report-file"><span class="file-type-icon large">' + icon('file', 21) + '</span><div><b>' + escapeHtml(report.name) + '</b><small>' + escapeHtml(report.type?.label || 'Файл') + ' · ' + formatBytes(report.size) + '</small></div><button class="icon-button" data-copy-hash="' + report.sha256 + '" title="Копировать SHA-256">' + icon('file', 17) + '</button></section>' +
+    reportSummary(report) +
+    '<section class="metric-grid"><article><small>Высокий</small><b class="metric-high">' + (count.high || 0) + '</b></article><article><small>Средний</small><b class="metric-medium">' + (count.medium || 0) + '</b></article><article><small>Низкий</small><b>' + (count.low || 0) + '</b></article><article><small>Информация</small><b>' + (count.info || 0) + '</b></article></section>' +
+    '<section class="hash-card"><small>SHA-256</small><code>' + escapeHtml(report.sha256) + '</code><span>' + formatDate(report.analyzedAt) + ' · Только локальный анализ</span></section>' +
+    '<section class="section-heading report-section-heading"><div><small>ТЕХНИЧЕСКИЕ ДОКАЗАТЕЛЬСТВА</small><h2>Обнаруженные признаки</h2></div><span class="count-badge">' + findings.length + '</span></section>' +
+    (findings.length ? '<div class="finding-list">' + findings.map((item, index) => '<button class="finding-row" data-finding="' + index + '"><span class="severity-icon ' + item.severity + '">' + findingIcon(item.severity) + '</span><span class="finding-copy"><b>' + escapeHtml(item.title) + '</b><small>' + escapeHtml(item.source) + (Number.isFinite(item.offset) ? ' · смещение 0x' + item.offset.toString(16).toUpperCase() : '') + '</small></span>' + icon('arrow', 17) + '</button>').join('') + '</div>' : '<div class="empty-card compact"><b>Индикаторы не обнаружены</b><p>Это не означает, что файл гарантированно безопасен. Смотрите ограничения анализа.</p></div>') +
+    archiveSection(report) + peSection(report) +
+    '<section class="limitations-card"><div class="method-title">' + icon('info', 18) + '<b>Что не проверялось</b></div><ul>' + (report.limitations || []).map(text => '<li>' + escapeHtml(text) + '</li>').join('') + '</ul></section>' +
+    '<button class="secondary-button" data-page="vault">Вернуться в Vault</button>';
+  return shell(content, 'Threat Report', 'Подробный результат проверки', true);
+}
+
+function archiveSection(report) {
+  if (!report.archive) return '';
+  const rows = (report.archive.entries || []).slice(0, 30).map(entry => '<div class="archive-row"><span>' + (entry.encrypted ? icon('lock', 14) : icon('file', 14)) + '</span><b>' + escapeHtml(entry.name) + '</b><small>' + formatBytes(entry.size) + '</small></div>').join('');
+  return '<section class="structure-card"><div class="section-heading"><div><small>КОНТЕЙНЕР</small><h2>Содержимое архива</h2></div><span class="count-badge">' + report.archive.total + '</span></div>' + (rows || '<p>Не удалось прочитать список элементов.</p>') + (report.archive.truncated ? '<p class="fine-print">Показана только часть содержимого.</p>' : '') + '</section>';
+}
+
+function peSection(report) {
+  if (!report.pe) return '';
+  const sections = (report.pe.sections || []).map(item => '<div class="archive-row"><span>' + icon('file', 14) + '</span><b>' + escapeHtml(item.name || '(без имени)') + '</b><small>' + formatBytes(item.rawSize) + '</small></div>').join('');
+  const imports = (report.pe.imports || []).slice(0, 30).map(item => '<span class="import-tag">' + escapeHtml(item) + '</span>').join('');
+  return '<section class="structure-card"><div class="section-heading"><div><small>WINDOWS PE</small><h2>Секции и импорты</h2></div><span class="count-badge">' + (report.pe.sectionCount || 0) + '</span></div><div class="archive-list">' + sections + '</div><small class="subsection-label">ИМПОРТИРУЕМЫЕ БИБЛИОТЕКИ</small><div class="import-list">' + (imports || '<span class="fine-print">Не удалось получить список импортов.</span>') + '</div></section>';
+}
+
+function findingPage() {
+  const report = activeReport();
+  const finding = report?.findings?.[state.activeFindingIndex];
+  if (!finding) return reportPage();
+  const content = '<div class="finding-detail-head"><span class="severity-icon large ' + finding.severity + '">' + findingIcon(finding.severity) + '</span><div><small>ТЕХНИЧЕСКОЕ ОБНАРУЖЕНИЕ</small><h1>' + escapeHtml(finding.title) + '</h1><span class="status-pill ' + (finding.severity === 'high' ? 'danger' : finding.severity === 'medium' ? 'warning' : 'neutral') + '">' + (finding.severity === 'high' ? 'Высокий уровень' : finding.severity === 'medium' ? 'Средний уровень' : finding.severity === 'low' ? 'Низкий уровень' : 'Информация') + '</span></div></div>' +
+    '<section class="detail-block"><small>ОБЪЕКТ / ИСТОЧНИК</small><b>' + escapeHtml(finding.source || report.name) + '</b></section>' +
+    '<section class="detail-block"><small>ПОЧЕМУ ЭТО ОБНАРУЖЕНО</small><p>' + escapeHtml(finding.explanation) + '</p></section>' +
+    '<section class="detail-block"><small>ДОКАЗАТЕЛЬСТВО</small><pre class="evidence-code">' + escapeHtml(finding.evidence || 'Структурный индикатор') + '</pre><div class="offset-row"><span>Смещение</span><b>' + (Number.isFinite(finding.offset) ? '0x' + finding.offset.toString(16).toUpperCase() + ' (' + finding.offset + ')' : '—') + '</b><button class="text-button" data-copy="' + (finding.offset || 0) + '">Копировать</button></div></section>' +
+    '<section class="detail-block"><small>КОНТЕКСТ И ОГРАНИЧЕНИЯ</small><p>Этот признак не является самостоятельным доказательством заражения. Он показывает конкретную строку или структуру файла, которую нужно сопоставить с поведением программы, источником и остальным кодом.</p></section>' +
+    '<button class="secondary-button" data-page="report">Назад к отчёту</button>';
+  return shell(content, 'Code Details', 'Детали обнаружения', true);
+}
+
+function vaultPage() {
+  const filtered = state.reports.filter(report => !state.search || report.name.toLowerCase().includes(state.search.toLowerCase()) || report.sha256.includes(state.search.toLowerCase()));
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">LOCAL SECURITY VAULT</div><h1>Мои файлы</h1><p>История результатов и сведения о файлах хранятся локально на устройстве.</p></section>' +
+    '<div class="search-field">' + icon('search', 18) + '<input id="vault-search" type="search" placeholder="Поиск по имени или SHA-256" value="' + escapeHtml(state.search) + '">' + (state.search ? '<button class="icon-button small" data-clear-search>' + icon('close', 15) + '</button>' : '') + '</div>' +
+    (filtered.length ? '<div class="vault-list">' + filtered.map(report => '<button class="vault-card" data-report="' + escapeHtml(report.id) + '"><span class="vault-file-icon">' + icon('file', 19) + '</span><span class="vault-info"><b>' + escapeHtml(report.name) + '</b><small>' + escapeHtml(report.type?.label || 'Файл') + ' · ' + formatBytes(report.size) + '</small><small>' + formatDate(report.analyzedAt) + '</small></span><span class="status-pill ' + verdictClass(report) + '">' + (report.verdict === 'attention' ? 'Внимание' : report.verdict === 'review' ? 'Проверить' : 'Без явных') + '</span>' + icon('arrow', 16) + '</button>').join('') + '</div>' : '<div class="empty-card"><span>' + icon('vault', 22) + '</span><b>' + (state.search ? 'Ничего не найдено' : 'Vault пока пуст') + '</b><p>' + (state.search ? 'Измените поисковый запрос.' : 'Проверенные файлы и отчёты появятся здесь.') + '</p></div>') +
+    (state.reports.length ? '<button class="text-button clear-history" data-clear-history>' + icon('trash', 15) + ' Очистить историю</button>' : '');
+  return shell(content, 'Security Vault', 'Файлы и отчёты');
+}
+
+function aiPage() {
+  const report = activeReport();
+  const context = report ? '<div class="ai-context"><span class="ai-context-icon">' + icon('file', 17) + '</span><div><small>ПОСЛЕДНИЙ ОТЧЁТ</small><b>' + escapeHtml(report.name) + '</b><span>' + (report.findings?.length || 0) + ' признаков · ' + verdictText(report) + '</span></div><button class="text-button" data-report="' + escapeHtml(report.id) + '">Открыть</button></div>' : '';
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX INTELLIGENCE</div><h1>AI Analyst</h1><p>Помощник для понимания результатов проверки и технических доказательств.</p></section>' +
+    '<section class="ai-status-card"><span class="ai-status-mark">' + icon('spark', 22) + '</span><div><b>Аналитический интерфейс подготовлен</b><p>Серверная модель ИИ ещё не подключена. Я не буду выдавать заранее заготовленные ответы за реальный AI-анализ.</p><span class="status-pill warning">AI API не подключён</span></div></section>' +
+    context +
+    '<section class="ai-capabilities"><small>ЧТО БУДЕТ ДОСТУПНО ПОСЛЕ ПОДКЛЮЧЕНИЯ СЕРВЕРА</small><div>' + icon('check', 16) + '<span>Объяснение каждой найденной функции и строки кода</span></div><div>' + icon('check', 16) + '<span>Ответы с опорой на результаты сканирования</span></div><div>' + icon('check', 16) + '<span>Сопоставление признаков без выдуманных угроз</span></div></section>' +
+    '<div class="ai-compose disabled"><span>' + icon('message', 18) + '</span><input disabled placeholder="AI-чат станет доступен после подключения API"><button disabled>' + icon('arrow', 17) + '</button></div>' +
+    '<p class="fine-print">Для подключения потребуется защищённый сервер. Ключи поставщика ИИ нельзя хранить внутри Android-приложения.</p>';
+  return shell(content, 'AI Analyst', 'Контекстный анализ');
+}
+
+function profilePage() {
+  const content = '<section class="profile-hero"><span class="profile-avatar">A</span><div><small>SECURITY WORKSPACE</small><h1>AUREX AI</h1><p>Локальный профиль приложения</p></div></section>' +
+    '<section class="profile-menu">' +
+    '<button data-page="analytics">' + icon('chart', 19) + '<span><b>Статистика</b><small>История и результаты анализа</small></span>' + icon('arrow', 16) + '</button>' +
+    '<button data-page="notifications">' + icon('bell', 19) + '<span><b>Уведомления</b><small>События проверок</small></span>' + icon('arrow', 16) + '</button>' +
+    '<button data-page="settings">' + icon('settings', 19) + '<span><b>Настройки</b><small>Приватность и параметры</small></span>' + icon('arrow', 16) + '</button>' +
+    '<button data-page="subscription">' + icon('lock', 19) + '<span><b>Подписка AUREX Premium</b><small>Тарифы и дополнительные возможности</small></span>' + icon('arrow', 16) + '</button>' +
+    '</section>' +
+    '<section class="about-card"><small>О ПРИЛОЖЕНИИ</small><b>AUREX AI <span>v0.2.0</span></b><p>Профессиональный анализ файлов с акцентом на прозрачные технические доказательства.</p><span class="about-note">Package: com.aurexai.app</span></section>';
+  return shell(content, 'Профиль', 'Аккаунт и параметры');
+}
+
+function analyticsPage() {
+  const total = state.reports.length;
+  const high = state.reports.reduce((sum, item) => sum + (item.counts?.high || 0), 0);
+  const medium = state.reports.reduce((sum, item) => sum + (item.counts?.medium || 0), 0);
+  const safeLike = state.reports.filter(item => item.verdict === 'no-obvious').length;
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">SECURITY ANALYTICS</div><h1>Статистика</h1><p>Показатели основаны только на сохранённых локальных отчётах.</p></section>' +
+    '<section class="analytics-grid"><article><small>Всего проверок</small><b>' + total + '</b></article><article><small>Высокий риск</small><b class="metric-high">' + high + '</b></article><article><small>Средний риск</small><b class="metric-medium">' + medium + '</b></article><article><small>Без явных признаков</small><b>' + safeLike + '</b></article></section>' +
+    '<section class="method-card"><div class="method-title">' + icon('info', 18) + '<b>Как читать статистику</b></div><p>Число находок — это количество сработавших статических правил, а не количество подтверждённых вирусов. Один файл может содержать несколько признаков.</p></section>';
+  return shell(content, 'Analytics', 'Статистика безопасности', true);
+}
+
+function settingsPage() {
+  const rows = [
+    ['storeHistory', 'Сохранять историю', 'Хранить метаданные и отчёты локально'],
+    ['privacyNotice', 'Показывать напоминание о приватности', 'Уведомлять перед подключением внешних сервисов']
+  ];
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">PREFERENCES</div><h1>Настройки</h1><p>Настройки интерфейса и локального хранения.</p></section>' +
+    '<section class="settings-list">' + rows.map(row => '<label class="setting-row"><span><b>' + row[1] + '</b><small>' + row[2] + '</small></span><input type="checkbox" data-setting="' + row[0] + '" ' + (state.settings[row[0]] !== false ? 'checked' : '') + '><i></i></label>').join('') + '</section>' +
+    '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Приватность</b></div><p>Выбранные файлы не отправляются на сервер в текущей версии. В истории сохраняются имя, тип, размер, хеш и результаты статического анализа — не само содержимое файла.</p></section>' +
+    '<button class="secondary-button" data-clear-history>Очистить локальную историю</button>';
+  return shell(content, 'Настройки', 'Приватность и приложение', true);
+}
+
+function notificationsPage() {
+  const reports = state.reports.slice(0, 8);
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">ACTIVITY CENTER</div><h1>Уведомления</h1><p>События, связанные с анализом файлов.</p></section>' +
+    (reports.length ? '<div class="notification-list">' + reports.map(report => '<button class="notification-row" data-report="' + escapeHtml(report.id) + '"><span class="notification-dot ' + verdictClass(report) + '"></span><span><b>Анализ завершён: ' + escapeHtml(report.name) + '</b><small>' + verdictText(report) + ' · ' + formatDate(report.analyzedAt) + '</small></span>' + icon('arrow', 16) + '</button>').join('') + '</div>' : '<div class="empty-card"><b>Новых событий нет</b><p>После проверки файла здесь появится уведомление.</p></div>');
+  return shell(content, 'Уведомления', 'События безопасности', true);
+}
+
+function subscriptionPage() {
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX PREMIUM</div><h1>Больше глубины.<br><span>Больше контроля.</span></h1><p>Планы расширения возможностей AUREX AI.</p></section>' +
+    '<section class="plan-card"><div class="plan-label">БАЗОВЫЙ ДОСТУП</div><h2>Local Scan</h2><p>Локальный анализ, хеши, структура поддерживаемых форматов и история отчётов.</p><span class="plan-current">Доступен сейчас</span></section>' +
+    '<section class="plan-card premium-plan"><div class="plan-label">ПЛАНИРУЕТСЯ</div><h2>AUREX Premium</h2><p>Расширенные движки проверки, серверный AI-анализ, облачная репутация и расширенные forensic-отчёты.</p><span class="status-pill warning">Платежи ещё не подключены</span></section>' +
+    '<p class="fine-print">Тарифы, цены и покупки не активны. Они появятся только после подключения реальной серверной и платёжной инфраструктуры.</p>';
+  return shell(content, 'Подписка', 'Возможности AUREX', true);
+}
 
 function render() {
-  app.innerHTML = `
-    <div class="shell">
-      <header><div class="brand"><span class="mark">A</span><div><b>AUREX</b><small>AI SECURITY</small></div></div><span class="status">● SYSTEM ONLINE</span></header>
-      <main>
-        <div class="eyebrow">FILE SECURITY INTELLIGENCE</div>
-        <h1>Проверяйте файлы.<br><em>Защищайте устройство.</em></h1>
-        <p class="lead">Анализ APK, игр, архивов и документов на признаки цифровых угроз.</p>
-        <section class="panel"><div class="panel-title"><div><small>ГЛАВНЫЙ ИНСТРУМЕНТ</small><h2>Проверка файла</h2></div><span class="symbol">⌕</span></div>
-          <label class="drop" for="file"><span class="upload">↑</span><b>Выберите файл для анализа</b><span>APK · ZIP · RAR · PDF · EXE и другие</span><small>Файл пока обрабатывается только на устройстве</small></label>
-          <input id="file" type="file" hidden>
-          <div id="chosen" class="chosen" ${state.file ? '' : 'hidden'}></div>
-          <button id="scan" ${state.file && !state.busy ? '' : 'disabled'}>${state.busy ? 'АНАЛИЗ...' : 'ПРОВЕРИТЬ ФАЙЛ'} <span>→</span></button>
-          <div id="result" class="result" ${state.result ? '' : 'hidden'}></div>
-        </section>
-        <div class="section-label">ВОЗМОЖНОСТИ <span>ДОРОЖНАЯ КАРТА</span></div>
-        <div class="grid"><article><i>▤</i><b>APK Scanner</b><p>Разбор приложений, разрешений и подписи.</p></article><article><i>▣</i><b>File Scanner</b><p>Хеши, типы файлов и анализ архивов.</p></article><article><i>⬡</i><b>Threat Intel</b><p>Сверка с базами известных угроз.</p></article><article><i>✳</i><b>AI Analysis</b><p>Понятное объяснение найденных признаков.</p></article></div>
-        <aside><b>Важно</b><p>Это стартовая версия. Сейчас она получает размер и SHA-256 файла. Полноценное обнаружение вирусов, проверка APK и базы угроз ещё не подключены.</p></aside>
-      </main>
-      <footer><span class="active">⌕<small>Сканер</small></span><span>◷<small>История</small></span><span>⬡<small>Защита</small></span></footer>
-    </div>`;
-  document.querySelector('#file').addEventListener('change', e => { state.file = e.target.files[0] || null; state.result = null; render(); });
-  const drop = document.querySelector('.drop');
-  drop.addEventListener('dragover', e => { e.preventDefault(); drop.classList.add('drag'); });
-  drop.addEventListener('dragleave', () => drop.classList.remove('drag'));
-  drop.addEventListener('drop', e => { e.preventDefault(); state.file = e.dataTransfer.files[0] || null; state.result = null; render(); });
-  if (state.file) { const el = document.querySelector('#chosen'); el.hidden = false; el.innerHTML = `<b>${esc(state.file.name)}</b><span>${size(state.file.size)}</span><button id="remove">×</button>`; document.querySelector('#remove').onclick = () => { state.file = null; state.result = null; render(); }; }
-  document.querySelector('#scan').onclick = scan;
-  if (state.result) { const r = document.querySelector('#result'); r.hidden = false; r.innerHTML = state.result.error || `<b>Базовый анализ завершён</b><p>Размер: ${state.result.size}</p><p>SHA-256: <code>${state.result.hash}</code></p><p class="warning">Это не антивирусное заключение. Проверка по базам угроз и анализ содержимого ещё не подключены.</p>`; }
+  let html;
+  if (state.page === 'home') html = homePage();
+  else if (state.page === 'scanner') html = scannerPage();
+  else if (state.page === 'vault') html = vaultPage();
+  else if (state.page === 'report') html = reportPage();
+  else if (state.page === 'finding') html = findingPage();
+  else if (state.page === 'ai') html = aiPage();
+  else if (state.page === 'profile') html = profilePage();
+  else if (state.page === 'analytics') html = analyticsPage();
+  else if (state.page === 'settings') html = settingsPage();
+  else if (state.page === 'notifications') html = notificationsPage();
+  else if (state.page === 'subscription') html = subscriptionPage();
+  else html = homePage();
+  $('#app').innerHTML = html;
+  bindEvents();
+  if (state.toast) notify(state.toast);
 }
-async function scan() {
-  if (!state.file || state.busy) return;
-  state.busy = true; render();
-  try { const data = await state.file.arrayBuffer(); const hash = await crypto.subtle.digest('SHA-256', data); state.result = {size:size(state.file.size),hash:[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('')}; }
-  catch { state.result = {error:'Не удалось прочитать файл.'}; }
-  state.busy = false; render();
+
+function go(page) {
+  state.page = page;
+  render();
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
+
+function addFiles(fileList) {
+  if (state.scanning) return;
+  const incoming = Array.from(fileList || []);
+  let added = 0;
+  for (const file of incoming) {
+    if (state.queue.length >= MAX_FILES) { notify('Можно добавить не более ' + MAX_FILES + ' файлов'); break; }
+    if (file.size > MAX_FILE_SIZE) { notify(file.name + ': превышен лимит 100 МБ'); continue; }
+    if (state.queue.some(item => item.name === file.name && item.size === file.size && item.lastModified === file.lastModified)) continue;
+    state.queue.push(file);
+    added += 1;
+  }
+  if (added) notify('Добавлено файлов: ' + added);
+  render();
+}
+
+function updateProgress(info) {
+  state.progress.percent = info.progress || state.progress.percent;
+  state.progress.detail = info.detail || info.stage || '';
+  const track = $('.progress-track span');
+  const percent = $('.progress-top strong');
+  const detail = $('.progress-bottom span:not(.progress-pulse)');
+  if (track) track.style.width = state.progress.percent + '%';
+  if (percent) percent.textContent = Math.round(state.progress.percent) + '%';
+  if (detail) detail.textContent = state.progress.detail;
+}
+
+async function startScan() {
+  if (state.scanning || !state.queue.length) return;
+  state.scanning = true;
+  const files = state.queue.slice();
+  state.queue = [];
+  state.progress = { percent: 0, stage: 'start', detail: 'Подготовка', current: 0, total: files.length, fileName: '' };
+  render();
+  let lastReport = null;
+  try {
+    for (let index = 0; index < files.length; index += 1) {
+      const file = files[index];
+      state.progress.current = index + 1;
+      state.progress.fileName = file.name;
+      state.progress.percent = 2;
+      state.progress.detail = 'Чтение файла и определение формата';
+      updateProgress(state.progress);
+      const report = await analyzeFile(file, info => {
+        state.progress.percent = Math.min(99, ((index / files.length) * 100) + (info.progress / files.length));
+        state.progress.detail = info.detail;
+        updateProgress(state.progress);
+      });
+      state.reports.unshift(report);
+      state.reports = state.reports.slice(0, 30);
+      persistHistory();
+      lastReport = report;
+    }
+  } catch (error) {
+    console.error('AUREX scan error:', error);
+    notify('Не удалось завершить анализ. Подробности доступны в журнале устройства.');
+  }
+  state.scanning = false;
+  state.progress.percent = 100;
+  if (lastReport) {
+    state.activeReportId = lastReport.id;
+    state.page = 'report';
+  } else {
+    state.page = 'vault';
+  }
+  render();
+  if (lastReport) notify('Локальный анализ завершён');
+}
+
+function bindEvents() {
+  document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => go(button.dataset.page)));
+  document.querySelectorAll('[data-report]').forEach(button => button.addEventListener('click', () => {
+    state.activeReportId = button.dataset.report;
+    go('report');
+  }));
+  document.querySelectorAll('[data-finding]').forEach(button => button.addEventListener('click', () => {
+    state.activeFindingIndex = Number(button.dataset.finding);
+    go('finding');
+  }));
+  const filePicker = $('#file-picker');
+  if (filePicker) filePicker.addEventListener('change', event => addFiles(event.target.files));
+  const dropZone = $('#drop-zone');
+  if (dropZone) {
+    dropZone.addEventListener('dragover', event => { event.preventDefault(); dropZone.classList.add('drag'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+    dropZone.addEventListener('drop', event => { event.preventDefault(); dropZone.classList.remove('drag'); addFiles(event.dataTransfer.files); });
+  }
+  $('#start-scan')?.addEventListener('click', startScan);
+  document.querySelectorAll('[data-remove-file]').forEach(button => button.addEventListener('click', () => {
+    state.queue.splice(Number(button.dataset.removeFile), 1);
+    render();
+  }));
+  $('#vault-search')?.addEventListener('input', event => {
+    const cursor = event.target.selectionStart;
+    state.search = event.target.value;
+    const value = event.target.value;
+    const list = $('.vault-list');
+    const page = state.page;
+    if (list) {
+      state.search = value;
+      const filtered = state.reports.filter(report => !value || report.name.toLowerCase().includes(value.toLowerCase()) || report.sha256.includes(value.toLowerCase()));
+      list.innerHTML = filtered.map(report => '<button class="vault-card" data-report="' + escapeHtml(report.id) + '"><span class="vault-file-icon">' + icon('file', 19) + '</span><span class="vault-info"><b>' + escapeHtml(report.name) + '</b><small>' + escapeHtml(report.type?.label || 'Файл') + ' · ' + formatBytes(report.size) + '</small><small>' + formatDate(report.analyzedAt) + '</small></span><span class="status-pill ' + verdictClass(report) + '">' + (report.verdict === 'attention' ? 'Внимание' : report.verdict === 'review' ? 'Проверить' : 'Без явных') + '</span>' + icon('arrow', 16) + '</button>').join('') || '<div class="empty-card"><b>Ничего не найдено</b></div>';
+      list.querySelectorAll('[data-report]').forEach(item => item.addEventListener('click', () => { state.activeReportId = item.dataset.report; go('report'); }));
+    }
+    const clear = $('.search-field');
+    if (clear && value && !clear.querySelector('[data-clear-search]')) {
+      const btn = document.createElement('button');
+      btn.className = 'icon-button small';
+      btn.dataset.clearSearch = '';
+      btn.innerHTML = icon('close', 15);
+      btn.addEventListener('click', () => { state.search = ''; render(); });
+      clear.append(btn);
+    }
+    if (cursor === 0) event.target.setSelectionRange(0, 0);
+  });
+  document.querySelectorAll('[data-clear-search]').forEach(button => button.addEventListener('click', () => { state.search = ''; render(); }));
+  document.querySelectorAll('[data-clear-history]').forEach(button => button.addEventListener('click', () => {
+    if (!window.confirm('Удалить все сохранённые отчёты из локальной истории?')) return;
+    state.reports = [];
+    state.activeReportId = null;
+    persistHistory();
+    notify('История очищена');
+    go(state.page === 'settings' ? 'settings' : 'vault');
+  }));
+  document.querySelectorAll('[data-copy-hash]').forEach(button => button.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(button.dataset.copyHash); notify('SHA-256 скопирован'); }
+    catch { notify('Не удалось скопировать хеш'); }
+  }));
+  document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(button.dataset.copy); notify('Смещение скопировано'); }
+    catch { notify('Не удалось скопировать'); }
+  }));
+  document.querySelectorAll('[data-setting]').forEach(input => input.addEventListener('change', () => {
+    state.settings[input.dataset.setting] = input.checked;
+    persistSettings();
+    notify('Настройки сохранены');
+  }));
+  $('[data-back]')?.addEventListener('click', () => go(state.page === 'finding' ? 'report' : state.page === 'report' ? 'vault' : 'profile'));
+}
+
+function showSplash() {
+  const splash = document.createElement('div');
+  splash.className = 'splash-screen';
+  splash.innerHTML = '<div class="splash-mark">A</div><b>AUREX</b><small>AI SECURITY</small>';
+  document.body.append(splash);
+  window.setTimeout(() => splash.classList.add('hide'), 920);
+  window.setTimeout(() => splash.remove(), 1280);
+}
+
+showSplash();
 render();

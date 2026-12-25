@@ -197,7 +197,7 @@ async function bootApp() {
 
 function welcomePage() {
   const content = '<section class="welcome-screen"><div class="welcome-mark">A</div><div class="eyebrow">AUREX AI · FILE SECURITY</div><h1>Безопасность,<br><span>основанная на фактах.</span></h1><p>Проверяйте файлы локально, изучайте технические признаки и получайте понятные объяснения от AI Analyst.</p><div class="welcome-points"><div><span>' + icon('shield', 18) + '</span><b>Локальный анализ</b><small>Исходные файлы остаются на устройстве.</small></div><div><span>' + icon('chart', 18) + '</span><b>Понятные отчёты</b><small>Показываем проверки, находки и ограничения.</small></div><div><span>' + icon('lock', 18) + '</span><b>Контроль данных</b><small>Синхронизация включается только по вашему выбору.</small></div></div><button class="primary-button" data-intro-next>Продолжить <span>' + icon('arrow', 17) + '</span></button><small class="welcome-version">ПЕРВОЕ ЗНАКОМСТВО · 1 / 2</small></section>';
-  return shell(content, 'Добро пожаловать', 'Знакомство с AUREX AI', true);
+  return shell(content, 'Добро пожаловать', 'Знакомство с AUREX AI');
 }
 
 function legalPage() {
@@ -206,12 +206,12 @@ function legalPage() {
     '<div class="legal-doc-links"><button data-legal-doc="agreement"><span>' + icon('file', 18) + '</span><b>Пользовательское соглашение</b>' + icon('arrow', 16) + '</button><button data-legal-doc="privacy"><span>' + icon('lock', 18) + '</span><b>Политика конфиденциальности</b>' + icon('arrow', 16) + '</button><button data-legal-doc="consent"><span>' + icon('shield', 18) + '</span><b>Согласие на обработку данных</b>' + icon('arrow', 16) + '</button></div>' +
     '<section class="consent-panel"><label class="consent-check"><input id="consent-terms" type="checkbox" data-consent="terms" ' + (state.consentTerms ? 'checked' : '') + '><span><b>Принимаю пользовательское соглашение</b><small>Подтверждаю, что ознакомился с условиями использования AUREX AI.</small></span></label><label class="consent-check"><input id="consent-privacy" type="checkbox" data-consent="privacy" ' + (state.consentPrivacy ? 'checked' : '') + '><span><b>Подтверждаю ознакомление с политикой и согласие на обработку данных</b><small>В том числе понимаю, какие данные могут передаваться при Google-входе, AI-запросах и отдельно включённой облачной синхронизации.</small></span></label><button class="primary-button" data-legal-accept ' + (!checked ? 'disabled' : '') + '>Принять и продолжить <span>' + icon('arrow', 17) + '</span></button></section>' +
     '<p class="fine-print">Документы содержат поля оператора, которые необходимо заполнить до публичного запуска. Проверьте разделы документов перед подтверждением.</p>';
-  return shell(content, 'Документы', 'Соглашения и конфиденциальность', true);
+  return shell(content, 'Документы', 'Соглашения и конфиденциальность');
 }
 
 function authPage() {
   const content = '<section class="auth-screen"><div class="auth-mark">A</div><div class="eyebrow">AUREX AI ACCOUNT</div><h1>Ваше пространство<br><span>безопасности.</span></h1><p>Войдите через Google, чтобы сохранять профиль и синхронизировать данные между устройствами.</p><button class="google-button" data-google-login><span class="google-g">G</span><b>Продолжить с Google</b><span>' + icon('arrow', 17) + '</span></button><div class="auth-divider"><span>или</span></div><button class="guest-button" data-guest-mode>Войти как гость</button><small class="auth-note">Гостевой режим работает без аккаунта. История остаётся на этом устройстве, пока вы не очистите данные приложения.</small><div class="auth-legal"><button data-legal-doc="agreement">Соглашение</button><span>·</span><button data-legal-doc="privacy">Конфиденциальность</button><span>·</span><button data-legal-doc="consent">Обработка данных</button></div></section>';
-  return shell(content, 'Вход', 'Аккаунт AUREX AI', true);
+  return shell(content, 'Вход', 'Аккаунт AUREX AI');
 }
 
 function legalDocumentPage() {
@@ -507,6 +507,11 @@ function aiPage() {
 async function sendAiMessage(text) {
   const question = String(text || '').trim();
   if (state.aiSending || question.length < 2) return;
+  if (state.settings.privacyNotice !== false && localStorage.getItem('aurex-ai.ai-disclaimer.v1') !== 'true') {
+    const accepted = window.confirm('Для ответа AI Analyst на сервер передаются текст вашего сообщения и краткий технический отчёт выбранной проверки. Исходный файл не отправляется. Продолжить?');
+    if (!accepted) return;
+    localStorage.setItem('aurex-ai.ai-disclaimer.v1', 'true');
+  }
   state.aiMessages.push({ role: 'user', content: question.slice(0, 2000), at: Date.now() });
   state.aiMessages = state.aiMessages.slice(-40);
   state.aiSending = true;
@@ -834,9 +839,22 @@ function bindEvents() {
     catch { notify('Не удалось скопировать'); }
   }));
   document.querySelectorAll('[data-setting]').forEach(input => input.addEventListener('change', () => {
+    if (input.dataset.setting === 'syncEnabled' && input.checked) {
+      if (!state.user) {
+        input.checked = false;
+        notify('Для синхронизации сначала войдите через Google');
+        return;
+      }
+      const accepted = window.confirm('Синхронизация отправляет метаданные отчётов, настройки и историю AI-чата в облачную базу AUREX AI. Серверный проект размещён в Ирландии (ЕС). Продолжить и включить синхронизацию?');
+      if (!accepted) {
+        input.checked = false;
+        return;
+      }
+    }
     state.settings[input.dataset.setting] = input.checked;
     persistSettings();
     if (input.dataset.setting === 'syncEnabled' && input.checked && state.user) syncCloudData(false);
+    if (input.dataset.setting === 'syncEnabled' && !input.checked) state.syncStatus = 'off';
     if (input.dataset.setting === 'saveAiHistory' && !input.checked) {
       state.aiMessages = [];
       persistAiMessages();

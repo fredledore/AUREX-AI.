@@ -161,20 +161,42 @@ async function parseZip(file, bytes) {
   };
 }
 
-async function readZipEntry(bytes, entry) {
+async function readZipEntry(bytes, entry, maxOutputBytes = 16 * 1024 * 1024) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const offset = entry.localOffset;
-  if (readU32(view, offset) !== 0x04034b50) return null;
+  if (!Number.isSafeInteger(offset) || offset < 0 || readU32(view, offset) !== 0x04034b50) return null;
+  if (!Number.isSafeInteger(entry.compressedSize) || !Number.isSafeInteger(entry.uncompressedSize)) return null;
+  if (entry.uncompressedSize > maxOutputBytes || entry.compressedSize > bytes.length) return null;
   const nameLength = readU16(view, offset + 26);
   const extraLength = readU16(view, offset + 28);
   const start = offset + 30 + nameLength + extraLength;
-  const compressed = bytes.slice(start, start + entry.compressedSize);
-  if (entry.method === 0) return compressed;
+  const end = start + entry.compressedSize;
+  if (start < offset || end < start || end > bytes.length) return null;
+  const compressed = bytes.slice(start, end);
+  if (entry.method === 0) return compressed.length <= maxOutputBytes ? compressed : null;
   if (entry.method !== 8 || typeof DecompressionStream === 'undefined') return null;
   try {
     const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-    const output = await new Response(stream).arrayBuffer();
-    return new Uint8Array(output);
+    const reader = stream.getReader();
+    const chunks = [];
+    let total = 0;
+    while (true) {
+      const part = await reader.read();
+      if (part.done) break;
+      total += part.value.byteLength;
+      if (total > maxOutputBytes || total > entry.uncompressedSize) {
+        await reader.cancel('ZIP entry exceeds the extraction limit');
+        return null;
+      }
+      chunks.push(part.value);
+    }
+    const output = new Uint8Array(total);
+    let cursor = 0;
+    for (const chunk of chunks) {
+      output.set(chunk, cursor);
+      cursor += chunk.byteLength;
+    }
+    return output;
   } catch {
     return null;
   }
@@ -283,7 +305,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
         const dexEntries = archive.entries.filter(entry => /^classes(?:\d+)?\.dex$/.test(entry.name)).slice(0, 4);
         for (const dexEntry of dexEntries) {
           if (dexEntry.uncompressedSize > 16 * 1024 * 1024) continue;
-          const dexBytes = await readZipEntry(fullBytes, dexEntry);
+          const dexBytes = await readZipEntry(fullBytes, dexEntry, 16 * 1024 * 1024);
           if (dexBytes) {
             const dexStrings = [...getPrintableStrings(dexBytes.subarray(0, MAX_STRING_SCAN_BYTES), 0, 5), ...getUtf16LeStrings(dexBytes.subarray(0, MAX_STRING_SCAN_BYTES), 0, 6)];
             scanStrings(dexStrings, dexEntry.name, findings);
@@ -302,7 +324,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
       if (archive.apkLike) addFinding(findings, { id: 'apk-container', severity: 'info', title: 'Подтверждена структура Android APK', explanation: 'Найден AndroidManifest.xml и один или несколько DEX-файлов. Это подтверждает структуру пакета, но ещё не означает, что код разобран полностью.', source: 'ZIP directory', offset: 0, evidence: 'AndroidManifest.xml + classes*.dex', kind: 'structure' });
       const manifest = archive.entries.find(entry => entry.name === 'AndroidManifest.xml');
       if (manifest && manifest.uncompressedSize <= 4 * 1024 * 1024) {
-        const manifestBytes = await readZipEntry(fullBytes, manifest);
+        const manifestBytes = await readZipEntry(fullBytes, manifest, 4 * 1024 * 1024);
         if (manifestBytes) {
           const manifestStrings = [...getPrintableStrings(manifestBytes, 0, 4), ...getUtf16LeStrings(manifestBytes, 0, 4)];
           for (const permission of APK_PERMISSION_RULES) {

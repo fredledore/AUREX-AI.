@@ -1,6 +1,6 @@
 import './style.css';
 import { analyzeFile, escapeHtml, formatBytes } from './core/analyzer.js';
-import { supabase, signInWithGoogle, registerAuthDeepLinks } from './auth.js';
+import { supabase, signInWithGoogle, registerAuthDeepLinks, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './auth.js';
 import { LEGAL_DOCUMENTS, LEGAL_VERSION, LEGAL_UPDATED } from './legal.js';
 
 const $ = selector => document.querySelector(selector);
@@ -104,6 +104,7 @@ async function syncCloudData(showToast = false) {
     state.syncStatus = 'off';
     return;
   }
+  if (state.syncStatus === 'syncing') return;
   state.syncStatus = 'syncing';
   try {
     const { data, error } = await supabase.from(SYNC_TABLE)

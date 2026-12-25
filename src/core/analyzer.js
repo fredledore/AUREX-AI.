@@ -225,38 +225,43 @@ async function scanNestedArchive(blob, archive, prefix, depth, budget, findings)
     budget.entries += 1;
     const source = prefix ? prefix + '!' + entry.name : entry.name;
     const traversal = /(^|\\/)\\.\\.(\\/|$)/.test(entry.name);
-    const executable = /\\.(exe|dll|scr|bat|cmd|ps1|vbs|js|jar|apk|dex)$/i.test(entry.name);
-    if (traversal || executable) {
-      addFinding(findings, {
-        id: traversal ? 'archive-path-traversal' : 'archive-executable',
-        severity: traversal ? 'high' : 'low',
-        title: traversal ? 'Путь с выходом за пределы каталога' : 'Исполняемый или сценарный файл внутри архива',
-        explanation: traversal ? 'Имя элемента содержит сегмент ../. При небезопасной распаковке это может привести к записи за пределами целевой папки.' : 'Архив содержит исполняемый или сценарный файл. Его наличие само по себе не доказывает вредоносность.',
-        source, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry'
-      });
+    if (traversal) {
+      addFinding(findings, { id: 'archive-path-traversal', severity: 'high', title: 'Путь с выходом за пределы каталога', explanation: 'Имя элемента содержит сегмент ../. При небезопасной распаковке это может привести к записи за пределами целевой папки.', source, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry' });
     }
     if (entry.encrypted) {
       addFinding(findings, { id: 'zip-encrypted-entry', severity: 'info', title: 'Запись архива зашифрована', explanation: 'Элемент нельзя проверить без пароля; результат анализа неполный.', source, offset: entry.localOffset, evidence: 'Зашифрованная ZIP-запись', kind: 'archive-entry' });
       continue;
     }
-    const nestedZip = /\\.(zip|apk|jar|docx|xlsx|pptx|docm|xlsm|pptm)$/i.test(entry.name);
-    const scannable = /\\.(txt|js|mjs|cjs|html?|xml|json|ya?ml|ps1|bat|cmd|vbs|sh|py|php|dex|bin|so|dll|exe|pdf)$/i.test(entry.name);
-    if ((!nestedZip && !scannable) || entry.uncompressedSize > 16 * 1024 * 1024 || entry.compressedSize > 16 * 1024 * 1024) continue;
+    if (entry.uncompressedSize > 16 * 1024 * 1024 || entry.compressedSize > 16 * 1024 * 1024) {
+      budget.limited = true;
+      continue;
+    }
     if (budget.bytes + entry.uncompressedSize > 128 * 1024 * 1024) { budget.limited = true; return; }
     const bytes = await readZipEntry(blob, entry, 16 * 1024 * 1024);
     if (!bytes) { budget.limited = true; continue; }
     budget.bytes += bytes.byteLength;
-    if (nestedZip && depth < 3) {
+    const memberType = detectFileType(entry.name, bytes);
+    if (memberType.id === 'zip') {
+      if (depth >= 3) { budget.limited = true; continue; }
       const nestedBlob = new Blob([bytes]);
       const nested = await parseZipBlob(nestedBlob);
       if (nested.valid) {
-        addFinding(findings, { id: 'nested-archive', severity: 'info', title: 'Обнаружен вложенный архив', explanation: 'Вложенный контейнер распознан и его каталог проверен в пределах лимитов глубины и распаковки.', source, offset: entry.localOffset, evidence: nested.total + ' записей', kind: 'structure' });
+        addFinding(findings, { id: 'nested-archive', severity: 'info', title: 'Обнаружен вложенный архив', explanation: 'Вложенный контейнер распознан по сигнатуре содержимого; его каталог и доступные элементы проверяются рекурсивно.', source, offset: entry.localOffset, evidence: nested.total + ' записей', kind: 'structure' });
         await scanNestedArchive(nestedBlob, nested, source, depth + 1, budget, findings);
+      } else {
+        addFinding(findings, { id: 'nested-archive-unreadable', severity: 'info', title: 'Вложенный архив не удалось разобрать', explanation: 'Контейнер распознан по сигнатуре, но его каталог не прошёл структурную проверку.', source, offset: entry.localOffset, evidence: nested.note || 'Некорректный ZIP', kind: 'limitation' });
       }
-    } else {
-      const strings = [...getPrintableStrings(bytes, 0, 5), ...getUtf16LeStrings(bytes, 0, 6)];
-      scanStrings(strings, source, findings);
-      if (/\\.pdf$/i.test(entry.name)) inspectPdf(bytes, findings);
+      continue;
+    }
+    const strings = [...getPrintableStrings(bytes, 0, 5), ...getUtf16LeStrings(bytes, 0, 6)];
+    scanStrings(strings, source, findings);
+    if (memberType.id === 'pdf') inspectPdf(bytes, findings);
+    if (memberType.id === 'pe') inspectPe(bytes, findings);
+    if (memberType.id === 'office-macro') {
+      addFinding(findings, { id: 'office-macro-extension', severity: 'medium', title: 'Формат Office с поддержкой макросов', explanation: 'Элемент использует формат Office с поддержкой макросов; проверка VBA-кода требует отдельного парсера.', source, offset: entry.localOffset, evidence: entry.name, kind: 'structure' });
+    }
+    if (/\\.(exe|dll|scr|bat|cmd|ps1|vbs|js|jar|apk|dex)$/i.test(entry.name)) {
+      addFinding(findings, { id: 'archive-executable', severity: 'low', title: 'Исполняемый или сценарный файл внутри архива', explanation: 'Архив содержит исполняемый или сценарный файл. Его наличие само по себе не доказывает вредоносность.', source, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry' });
     }
   }
 }

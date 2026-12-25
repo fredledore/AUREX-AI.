@@ -1,3 +1,6 @@
+import { sha256File } from './sha256.js';
+
+const MAX_ARCHIVE_BUFFER_BYTES = 128 * 1024 * 1024;
 const MAX_ARCHIVE_ENTRIES = 250;
 const MAX_STRING_SCAN_BYTES = 8 * 1024 * 1024;
 
@@ -287,17 +290,19 @@ function severityScore(findings) {
 
 export async function analyzeFile(file, onProgress = () => {}) {
   const findings = [];
-  const fullBytes = new Uint8Array(await file.arrayBuffer());
-  const firstChunk = fullBytes.subarray(0, Math.min(file.size, MAX_STRING_SCAN_BYTES));
-  onProgress({ stage: 'hash', progress: 18, detail: 'Вычисление SHA-256' });
-  const digest = await crypto.subtle.digest('SHA-256', fullBytes);
-  const sha256 = Array.from(new Uint8Array(digest), value => value.toString(16).padStart(2, '0')).join('');
+  const firstChunk = new Uint8Array(await file.slice(0, Math.min(file.size, MAX_STRING_SCAN_BYTES)).arrayBuffer());
+  onProgress({ stage: 'hash', progress: 18, detail: 'Потоковое вычисление SHA-256' });
+  const sha256 = await sha256File(file);
   let type = detectFileType(file.name, firstChunk);
+  const archiveCanBeParsed = type.id === 'zip' && file.size <= MAX_ARCHIVE_BUFFER_BYTES;
+  // Large files are never copied wholesale into WebView memory. ZIP parsing is
+  // temporarily bounded because the current directory parser needs random access.
+  const fullBytes = archiveCanBeParsed ? new Uint8Array(await file.arrayBuffer()) : firstChunk;
   onProgress({ stage: 'structure', progress: 38, detail: 'Определение структуры файла' });
 
   let archive = null;
   let pe = null;
-  if (type.id === 'zip') {
+  if (type.id === 'zip' && archiveCanBeParsed) {
     archive = await parseZip(file, fullBytes);
     if (archive.valid) {
       if (archive.apkLike) {
@@ -352,10 +357,11 @@ export async function analyzeFile(file, onProgress = () => {}) {
   const verdict = high ? 'attention' : medium ? 'review' : 'no-obvious';
   const limitations = [];
   if (file.size > MAX_STRING_SCAN_BYTES) limitations.push('Строковые индикаторы проверялись только в первых ' + (MAX_STRING_SCAN_BYTES / 1024 / 1024) + ' МБ файла.');
-  if (type.id === 'zip' && (!archive || !archive.valid)) limitations.push('Не удалось корректно прочитать ZIP-каталог.');
+  if (type.id === 'zip' && file.size > MAX_ARCHIVE_BUFFER_BYTES) limitations.push('ZIP-архив больше 128 МБ: выполнены потоковое хеширование и первичная проверка первых 8 МБ, но внутренний каталог пока не разбирался.');
+  else if (type.id === 'zip' && (!archive || !archive.valid)) limitations.push('Не удалось корректно прочитать ZIP-каталог.');
   if (archive?.truncated) limitations.push(archive.note);
   if (type.id === 'rar' || type.id === '7z' || type.id === 'gzip') limitations.push('Внутреннее содержимое этого формата пока не распаковывается локальным анализатором.');
-  if (type.id === 'pe' && pe?.valid) limitations.push('PE-анализ пока ограничен заголовками, секциями и первичным списком импортов; дизассемблирование не выполняется.');
+  if (type.id === 'pe' && pe?.valid) limitations.push('PE-анализ пока ограничен заголовками, секциями и первичным списком импортов в доступной области первых 8 МБ; дизассемблирование не выполняется.');
   if (archive?.apkLike) limitations.push('DEX-код пока не декомпилируется; проверены структура контейнера, строки и доступные признаки манифеста.');
   if (type.id === 'pdf') limitations.push('PDF-проверка основана на сигнатурах объектов и строках, без полного разбора графа объектов и JavaScript.');
   limitations.push('Не выполнялись запуск файла, облачная проверка, сверка с коммерческими антивирусными базами и поведенческая песочница.');

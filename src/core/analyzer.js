@@ -174,7 +174,7 @@ async function parseZipBlob(blob) {
     total,
     entries,
     truncated: total > entries.length,
-    apkLike: names.includes('androidmanifest.xml') && names.some(name => /^classes(?:\\d+)?\\.dex$/.test(name)),
+    apkLike: names.includes('androidmanifest.xml') && names.some(name => /^classes(?:\d+)?\.dex$/.test(name)),
     officeMacros: names.some(name => name.endsWith('vbaproject.bin')),
     hasManifest: names.includes('androidmanifest.xml'),
     note: total > entries.length ? 'Показаны первые ' + entries.length + ' записей из ' + total + '.' : ''

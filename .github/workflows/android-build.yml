@@ -57,6 +57,35 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
+      - name: Register AUREX authentication deep link
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          tree = ET.parse(manifest)
+          root = tree.getroot()
+          ns = "http://schemas.android.com/apk/res/android"
+          ET.register_namespace("android", ns)
+          app = root.find("application")
+          if app is None:
+              raise SystemExit("Android application node not found")
+          activity = None
+          for item in app.findall("activity"):
+              for intent in item.findall("intent-filter"):
+                  if any(a.get(f"{{{ns}}}name") == "android.intent.action.MAIN" for a in intent.findall("action")):
+                      activity = item
+                      break
+          if activity is None:
+              raise SystemExit("Capacitor launcher activity not found")
+          intent = ET.SubElement(activity, "intent-filter")
+          ET.SubElement(intent, "action", {f"{{{ns}}}name": "android.intent.action.VIEW"})
+          ET.SubElement(intent, "category", {f"{{{ns}}}name": "android.intent.category.DEFAULT"})
+          ET.SubElement(intent, "category", {f"{{{ns}}}name": "android.intent.category.BROWSABLE"})
+          ET.SubElement(intent, "data", {f"{{{ns}}}scheme": "com.aurexai.app", f"{{{ns}}}host": "auth"})
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          PY
+
       - name: Apply AUREX launcher avatar
         run: |
           python -m pip install --quiet pillow

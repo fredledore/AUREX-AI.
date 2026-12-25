@@ -752,7 +752,11 @@ function bindEvents() {
   document.querySelectorAll('[data-legal-accept]').forEach(button => button.addEventListener('click', () => {
     if (!state.consentTerms || !state.consentPrivacy || !state.consentPersonalData) return;
     localStorage.setItem(LEGAL_ACCEPT_KEY, JSON.stringify({ version: LEGAL_VERSION, acceptedAt: new Date().toISOString() }));
-    state.page = 'auth';
+    if (state.user) {
+      void saveLegalConsents();
+      state.page = 'home';
+      if (state.settings.syncEnabled === true) window.setTimeout(() => syncCloudData(false), 0);
+    } else state.page = 'auth';
     render();
   }));
   document.querySelectorAll('[data-google-login]').forEach(button => button.addEventListener('click', async () => {

@@ -187,13 +187,54 @@ function scannerPage() {
 }
 
 function reportSummary(report) {
-  const status = verdictText(report);
-  const summaryText = report.verdict === 'attention'
-    ? 'Обнаружены признаки высокого уровня важности. Это не окончательное подтверждение заражения; откройте доказательства ниже.'
+  const high = report.counts?.high || 0;
+  const medium = report.counts?.medium || 0;
+  const low = report.counts?.low || 0;
+  const info = report.counts?.info || 0;
+  const total = high + medium + low + info;
+  const status = report.verdict === 'attention' ? 'Обнаружены признаки высокого внимания' : report.verdict === 'review' ? 'Есть признаки для проверки' : 'Явных признаков не найдено';
+  const tone = report.verdict === 'attention' ? 'danger' : report.verdict === 'review' ? 'warning' : 'neutral';
+  const explanation = report.verdict === 'attention'
+    ? 'В файле найдены статические признаки высокого приоритета. Они требуют проверки, но сами по себе не подтверждают заражение.'
     : report.verdict === 'review'
-      ? 'Найдены функции или маркеры, требующие проверки контекста.'
-      : 'В рамках доступных локальных правил явных индикаторов не обнаружено. Полноценная антивирусная проверка не выполнялась.';
-  return '<section class="report-hero ' + verdictClass(report) + '"><div class="report-status-icon">' + icon(report.verdict === 'attention' ? 'info' : 'shield', 25) + '</div><div class="report-status-copy"><small>РЕЗУЛЬТАТ ЛОКАЛЬНОГО АНАЛИЗА</small><h2>' + status + '</h2><p>' + summaryText + '</p></div></section>';
+      ? 'Найдены особенности структуры или поведения, которые могут быть легитимными. Ниже показано, что именно обнаружено.'
+      : 'Активные локальные правила не нашли явных индикаторов. Это не сертификат безопасности и не результат проверки антивирусными движками.';
+  return '<section class="report-verdict-card ' + tone + '">' +
+    '<div class="report-verdict-top"><span class="report-verdict-icon">' + icon(report.verdict === 'attention' ? 'info' : 'shield', 27) + '</span><span class="report-verdict-label">ИТОГ ЛОКАЛЬНОЙ ПРОВЕРКИ</span><span class="status-pill ' + tone + '">' + (report.verdict === 'attention' ? 'Внимание' : report.verdict === 'review' ? 'Проверить' : 'Без находок') + '</span></div>' +
+    '<h2>' + status + '</h2><p>' + explanation + '</p>' +
+    '<div class="report-count-grid">' +
+      '<div><b class="metric-high">' + high + '</b><span>Высокий</span></div><div><b class="metric-medium">' + medium + '</b><span>Средний</span></div><div><b>' + low + '</b><span>Низкий</span></div><div><b>' + info + '</b><span>Инфо</span></div>' +
+    '</div><div class="report-findings-total"><b>' + total + '</b><span>сработавших правил</span><small>Это не количество антивирусных движков</small></div>' +
+  '</section>';
+}
+
+function reportCheckRow(title, detail, status, tone = 'done') {
+  const label = tone === 'done' ? 'Выполнено' : tone === 'partial' ? 'Частично' : tone === 'skip' ? 'Не выполнялось' : 'Не удалось';
+  return '<div class="report-check-row"><span class="report-check-mark ' + tone + '">' + (tone === 'done' ? icon('check', 16) : tone === 'partial' ? icon('info', 16) : tone === 'skip' ? '—' : '!') + '</span><span class="report-check-copy"><b>' + escapeHtml(title) + '</b><small>' + escapeHtml(detail) + '</small></span><span class="report-check-status ' + tone + '">' + label + '</span></div>';
+}
+
+function reportChecks(report) {
+  const checks = [];
+  checks.push(reportCheckRow('SHA-256', 'Полный файл обработан для вычисления контрольной суммы.', 'done'));
+  const knownType = report.type?.id && report.type.id !== 'unknown' && report.type.id !== 'apk-unknown';
+  checks.push(reportCheckRow('Определение формата', knownType ? 'Формат распознан по сигнатуре содержимого: ' + (report.type?.label || report.type.id) + '.' : 'Формат не удалось надёжно подтвердить по сигнатуре.', knownType ? 'done' : 'partial'));
+  checks.push(reportCheckRow('Статические строки и индикаторы', 'Поиск известных строковых шаблонов в доступной области файла.', 'done'));
+  if (report.size > 8 * 1024 * 1024) checks.push(reportCheckRow('Область строкового анализа', 'Проверены первые 8 МБ; оставшаяся часть не проходила строковый поиск.', 'partial'));
+  if (report.archive) {
+    checks.push(reportCheckRow('Структура ZIP-контейнера', report.archive.valid ? 'Каталог прочитан. Элементов: ' + (report.archive.total || 0) + '.' : 'Не удалось корректно прочитать каталог архива.', report.archive.valid ? (report.archive.truncated ? 'partial' : 'done') : 'failed'));
+    if (report.archive.apkLike) checks.push(reportCheckRow('Структура Android APK', 'Найдены AndroidManifest.xml и DEX-файлы; извлечены доступные строки и проверены найденные разрешения.', 'done'));
+    if (report.archive.officeMacros) checks.push(reportCheckRow('Наличие VBA-проекта', 'Внутри контейнера найден файл проекта VBA; содержимое макросов полностью не разбиралось.', 'partial'));
+    const encrypted = (report.archive.entries || []).filter(entry => entry.encrypted).length;
+    if (encrypted) checks.push(reportCheckRow('Зашифрованные элементы', encrypted + ' элементов нельзя проверить без пароля.', 'partial'));
+  }
+  if (report.pe) {
+    checks.push(reportCheckRow('Заголовки Windows PE', report.pe.valid ? 'Заголовок PE распознан.' : 'Структура PE неполная или повреждена.', report.pe.valid ? 'done' : 'failed'));
+    if (report.pe.valid) checks.push(reportCheckRow('Секции и импорты PE', 'Получено секций: ' + (report.pe.sectionCount || 0) + '; импортируемых библиотек: ' + (report.pe.imports || []).length + '.', 'done'));
+  }
+  if (report.type?.id === 'pdf') checks.push(reportCheckRow('PDF-маркеры', 'Проверены строки и маркеры JavaScript, автоматических действий, Launch и вложений; полный разбор PDF не выполнялся.', 'partial'));
+  checks.push(reportCheckRow('Облачные антивирусные движки', 'Не подключены в текущей версии; файл не отправлялся внешним сервисам.', 'skip'));
+  checks.push(reportCheckRow('Поведенческая песочница', 'Файл не запускался; поведение во время выполнения не исследовалось.', 'skip'));
+  return '<section class="report-section report-checks-section"><div class="report-section-title"><div><small>МЕТОДЫ АНАЛИЗА</small><h2>Что именно проверено</h2></div><span class="count-badge">' + checks.length + '</span></div><div class="report-check-list">' + checks.join('') + '</div></section>';
 }
 
 function reportPage() {
@@ -201,16 +242,21 @@ function reportPage() {
   if (!report) return shell('<div class="empty-card"><b>Отчёт не найден</b><button class="primary-button" data-page="vault">Открыть историю</button></div>', 'Отчёт', 'Результаты анализа', true);
   const findings = report.findings || [];
   const count = report.counts || {};
-  const content = '<section class="report-file"><span class="file-type-icon large">' + icon('file', 21) + '</span><div><b>' + escapeHtml(report.name) + '</b><small>' + escapeHtml(report.type?.label || 'Файл') + ' · ' + formatBytes(report.size) + '</small></div><button class="icon-button" data-copy-hash="' + report.sha256 + '" title="Копировать SHA-256">' + icon('file', 17) + '</button></section>' +
+  const content = '<section class="report-file report-file-prominent"><span class="file-type-icon large">' + icon('file', 24) + '</span><div class="report-file-main"><b>' + escapeHtml(report.name) + '</b><small>' + escapeHtml(report.type?.label || 'Формат не определён') + ' · ' + formatBytes(report.size) + '</small><span>' + escapeHtml(report.mime || 'MIME не указан') + '</span></div><button class="icon-button" data-copy-hash="' + escapeHtml(report.sha256 || '') + '" title="Копировать SHA-256">' + icon('file', 18) + '</button></section>' +
     reportSummary(report) +
-    '<section class="metric-grid"><article><small>Высокий</small><b class="metric-high">' + (count.high || 0) + '</b></article><article><small>Средний</small><b class="metric-medium">' + (count.medium || 0) + '</b></article><article><small>Низкий</small><b>' + (count.low || 0) + '</b></article><article><small>Информация</small><b>' + (count.info || 0) + '</b></article></section>' +
-    '<section class="hash-card"><small>SHA-256</small><code>' + escapeHtml(report.sha256) + '</code><span>' + formatDate(report.analyzedAt) + ' · Только локальный анализ</span></section>' +
-    '<section class="section-heading report-section-heading"><div><small>ТЕХНИЧЕСКИЕ ДОКАЗАТЕЛЬСТВА</small><h2>Обнаруженные признаки</h2></div><span class="count-badge">' + findings.length + '</span></section>' +
-    (findings.length ? '<div class="finding-list">' + findings.map((item, index) => '<button class="finding-row" data-finding="' + index + '"><span class="severity-icon ' + item.severity + '">' + findingIcon(item.severity) + '</span><span class="finding-copy"><b>' + escapeHtml(item.title) + '</b><small>' + escapeHtml(item.source) + (Number.isFinite(item.offset) ? ' · смещение 0x' + item.offset.toString(16).toUpperCase() : '') + '</small></span>' + icon('arrow', 17) + '</button>').join('') + '</div>' : '<div class="empty-card compact"><b>Индикаторы не обнаружены</b><p>Это не означает, что файл гарантированно безопасен. Смотрите ограничения анализа.</p></div>') +
+    '<div class="report-action-row"><button class="secondary-button" data-print-report>' + icon('file', 16) + ' Сохранить отчёт</button><button class="secondary-button" data-page="ai">' + icon('spark', 16) + ' Спросить AI</button></div>' +
+    '<section class="report-section report-file-details"><div class="report-section-title"><div><small>ИДЕНТИФИКАЦИЯ</small><h2>Сведения о файле</h2></div></div>' +
+      '<div class="report-detail-grid"><div><span>Размер</span><b>' + formatBytes(report.size) + '</b></div><div><span>Тип содержимого</span><b>' + escapeHtml(report.mime || 'Не указан') + '</b></div><div><span>Формат</span><b>' + escapeHtml(report.type?.label || 'Не определён') + '</b></div><div><span>Время проверки</span><b>' + formatDate(report.analyzedAt) + '</b></div></div>' +
+      '<div class="report-hash-line"><span>SHA-256</span><code>' + escapeHtml(report.sha256 || '—') + '</code><button class="text-button" data-copy-hash="' + escapeHtml(report.sha256 || '') + '">Копировать</button></div>' +
+    '</section>' +
+    reportChecks(report) +
+    '<section class="report-section report-findings-section"><div class="report-section-title"><div><small>РЕЗУЛЬТАТЫ СКАНИРОВАНИЯ</small><h2>Обнаруженные признаки</h2><p>Нажмите на пункт, чтобы увидеть доказательство, смещение и объяснение.</p></div><span class="count-badge">' + findings.length + '</span></div>' +
+    (findings.length ? '<div class="report-finding-list">' + findings.map((item, index) => '<button class="report-finding-card" data-finding="' + index + '"><span class="severity-icon ' + item.severity + '">' + findingIcon(item.severity) + '</span><span class="report-finding-content"><span class="report-finding-heading"><b>' + escapeHtml(item.title) + '</b><em class="finding-level ' + item.severity + '">' + (item.severity === 'high' ? 'Высокий' : item.severity === 'medium' ? 'Средний' : item.severity === 'low' ? 'Низкий' : 'Информация') + '</em></span><span class="report-finding-explanation">' + escapeHtml(item.explanation || 'Требуется ручная проверка контекста.') + '</span><small>' + escapeHtml(item.source || report.name) + (Number.isFinite(item.offset) ? ' · смещение 0x' + item.offset.toString(16).toUpperCase() : '') + '</small></span>' + icon('arrow', 17) + '</button>').join('') + '</div>' : '<div class="report-no-findings"><span>' + icon('check', 20) + '</span><b>Активные правила ничего не обнаружили</b><p>Это означает только отсутствие совпадений в выполненных локальных проверках. Не исключает неизвестные угрозы или скрытый код.</p></div>') +
+    '</section>' +
     archiveSection(report) + peSection(report) +
-    '<section class="limitations-card"><div class="method-title">' + icon('info', 18) + '<b>Что не проверялось</b></div><ul>' + (report.limitations || []).map(text => '<li>' + escapeHtml(text) + '</li>').join('') + '</ul></section>' +
-    '<button class="secondary-button" data-page="vault">Вернуться в Vault</button>';
-  return shell(content, 'Threat Report', 'Подробный результат проверки', true);
+    '<section class="report-section report-limitations"><div class="report-section-title"><div><small>ПРОЗРАЧНОСТЬ РЕЗУЛЬТАТА</small><h2>Ограничения проверки</h2></div></div><ul>' + (report.limitations || []).map(text => '<li>' + escapeHtml(text) + '</li>').join('') + '</ul></section>' +
+    '<button class="secondary-button report-back-button" data-page="vault">Вернуться в историю</button>';
+  return shell(content, 'Отчёт о проверке', 'Подробный анализ файла', true);
 }
 
 function archiveSection(report) {
@@ -546,6 +592,7 @@ function bindEvents() {
     try { await navigator.clipboard.writeText(button.dataset.copyHash); notify('SHA-256 скопирован'); }
     catch { notify('Не удалось скопировать хеш'); }
   }));
+  document.querySelectorAll('[data-print-report]').forEach(button => button.addEventListener('click', () => window.print()));
   document.querySelectorAll('[data-copy]').forEach(button => button.addEventListener('click', async () => {
     try { await navigator.clipboard.writeText(button.dataset.copy); notify('Смещение скопировано'); }
     catch { notify('Не удалось скопировать'); }

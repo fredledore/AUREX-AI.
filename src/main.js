@@ -15,9 +15,16 @@ const SYNC_TABLE = 'aurex_user_data';
 const MAX_FILES = 20;
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
+function hasLegalConsent() {
+  try {
+    const consent = JSON.parse(localStorage.getItem(LEGAL_ACCEPT_KEY) || 'null');
+    return consent?.version === LEGAL_VERSION;
+  } catch { return false; }
+}
+
 function initialPage() {
   if (localStorage.getItem(FIRST_RUN_KEY) !== 'true') return 'welcome';
-  if (!localStorage.getItem(LEGAL_ACCEPT_KEY)) return 'legal';
+  if (!hasLegalConsent()) return 'legal';
   return localStorage.getItem(GUEST_MODE_KEY) === 'true' ? 'home' : 'auth';
 }
 
@@ -152,11 +159,11 @@ async function syncCloudData(showToast = false) {
 
 async function saveLegalConsents() {
   if (!state.user) return;
-  const marker = 'aurex-ai.consents-saved.' + state.user.id;
+  const marker = 'aurex-ai.consents-saved.' + state.user.id + '.' + LEGAL_VERSION;
   if (localStorage.getItem(marker) === 'true') return;
   let accepted;
   try { accepted = JSON.parse(localStorage.getItem(LEGAL_ACCEPT_KEY) || 'null'); } catch { accepted = null; }
-  if (!accepted) return;
+  if (!accepted || accepted.version !== LEGAL_VERSION) return;
   const records = ['terms', 'privacy', 'personal_data'].map(document_type => ({
     user_id: state.user.id,
     document_type,
@@ -177,14 +184,14 @@ function handleAuthSession(session) {
     state.authMode = 'account';
     void saveLegalConsents();
     localStorage.removeItem(GUEST_MODE_KEY);
-    if (localStorage.getItem(LEGAL_ACCEPT_KEY)) {
+    if (hasLegalConsent()) {
       state.page = 'home';
       if (state.settings.syncEnabled === true) window.setTimeout(() => syncCloudData(false), 0);
     } else state.page = 'legal';
   } else {
     state.user = null;
     state.authMode = 'guest';
-    if (localStorage.getItem(LEGAL_ACCEPT_KEY) && localStorage.getItem(GUEST_MODE_KEY) !== 'true') state.page = 'auth';
+    if (hasLegalConsent() && localStorage.getItem(GUEST_MODE_KEY) !== 'true') state.page = 'auth';
   }
   render();
 }
@@ -207,14 +214,14 @@ async function bootApp() {
       state.user = data.session.user;
       state.authMode = 'account';
       localStorage.removeItem(GUEST_MODE_KEY);
-      state.page = localStorage.getItem(LEGAL_ACCEPT_KEY) ? 'home' : 'legal';
+      state.page = hasLegalConsent() ? 'home' : 'legal';
       if (state.page === 'home' && state.settings.syncEnabled === true) await syncCloudData(false);
-    } else if (localStorage.getItem(LEGAL_ACCEPT_KEY) && localStorage.getItem(GUEST_MODE_KEY) !== 'true') {
+    } else if (hasLegalConsent() && localStorage.getItem(GUEST_MODE_KEY) !== 'true') {
       state.page = 'auth';
     }
   } catch (error) {
     console.warn('AUREX session restore:', error);
-    if (localStorage.getItem(LEGAL_ACCEPT_KEY) && localStorage.getItem(GUEST_MODE_KEY) !== 'true') state.page = 'auth';
+    if (hasLegalConsent() && localStorage.getItem(GUEST_MODE_KEY) !== 'true') state.page = 'auth';
   }
   render();
 }
@@ -728,7 +735,7 @@ function bindEvents() {
   document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => go(button.dataset.page)));
   document.querySelectorAll('[data-intro-next]').forEach(button => button.addEventListener('click', () => {
     localStorage.setItem(FIRST_RUN_KEY, 'true');
-    go(localStorage.getItem(LEGAL_ACCEPT_KEY) ? 'auth' : 'legal');
+    go(hasLegalConsent() ? 'auth' : 'legal');
   }));
   document.querySelectorAll('[data-legal-doc]').forEach(button => button.addEventListener('click', () => {
     state.legalDoc = button.dataset.legalDoc;

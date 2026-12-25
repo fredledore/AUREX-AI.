@@ -606,12 +606,21 @@ function bindEvents() {
 }
 
 function showSplash() {
-  const splash = document.createElement('div');
-  splash.className = 'splash-screen';
-  splash.innerHTML = '<div class="splash-mark">A</div><b>AUREX</b><small>AI SECURITY</small>';
-  document.body.append(splash);
-  window.setTimeout(() => splash.classList.add('hide'), 920);
-  window.setTimeout(() => splash.remove(), 1280);
+  let splash = document.getElementById('aurex-splash');
+  if (!splash) {
+    splash = document.createElement('div');
+    splash.className = 'splash-screen';
+    splash.id = 'aurex-splash';
+    splash.setAttribute('role', 'status');
+    splash.setAttribute('aria-label', 'AUREX AI');
+    splash.innerHTML = '<div class="splash-glow" aria-hidden="true"></div><div class="splash-emblem"><div class="splash-mark" aria-hidden="true">A</div><span class="splash-scanline" aria-hidden="true"></span></div><div class="splash-brand"><div class="splash-wordmark">AUREX <span>AI</span></div><div class="splash-tagline">INTELLIGENT FILE SECURITY</div></div><div class="splash-baseline" aria-hidden="true"><span></span></div>';
+    document.body.append(splash);
+  }
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const fadeAt = reducedMotion ? 760 : 2180;
+  const removeAt = reducedMotion ? 1120 : 2630;
+  window.setTimeout(() => splash.classList.add('hide'), fadeAt);
+  window.setTimeout(() => splash.remove(), removeAt);
 }
 
 showSplash();

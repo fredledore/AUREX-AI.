@@ -33,4 +33,4 @@ on public.aurex_user_data for delete to authenticated
 using ((select auth.uid()) = user_id);
 
 comment on table public.aurex_user_data is
-'Private per-user AUREX AI sync payload. Contains report metadata and settings only; never original files.';
+'Private per-user AUREX AI sync payload. Contains technical reports and evidence excerpts, settings and chat history; never original files.';

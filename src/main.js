@@ -41,7 +41,8 @@ const state = {
   legalDoc: 'agreement',
   legalReturnPage: 'auth',
   consentTerms: false,
-  consentPrivacy: false
+  consentPrivacy: false,
+  consentPersonalData: false
 };
 
 function loadHistory() {
@@ -224,10 +225,10 @@ function welcomePage() {
 }
 
 function legalPage() {
-  const checked = state.consentTerms && state.consentPrivacy;
+  const checked = state.consentTerms && state.consentPrivacy && state.consentPersonalData;
   const content = '<section class="page-intro compact-intro"><div class="eyebrow">ПЕРЕД НАЧАЛОМ РАБОТЫ</div><h1>Условия и данные</h1><p>Ознакомьтесь с документами и подтвердите согласие. Вы сможете открыть их позднее в настройках.</p></section>' +
     '<div class="legal-doc-links"><button data-legal-doc="agreement"><span>' + icon('file', 18) + '</span><b>Пользовательское соглашение</b>' + icon('arrow', 16) + '</button><button data-legal-doc="privacy"><span>' + icon('lock', 18) + '</span><b>Политика конфиденциальности</b>' + icon('arrow', 16) + '</button><button data-legal-doc="consent"><span>' + icon('shield', 18) + '</span><b>Согласие на обработку данных</b>' + icon('arrow', 16) + '</button><button data-legal-doc="offer"><span>' + icon('file', 18) + '</span><b>Публичная оферта</b>' + icon('arrow', 16) + '</button></div>' +
-    '<section class="consent-panel"><label class="consent-check"><input id="consent-terms" type="checkbox" data-consent="terms" ' + (state.consentTerms ? 'checked' : '') + '><span><b>Принимаю пользовательское соглашение</b><small>Подтверждаю, что ознакомился с условиями использования AUREX AI.</small></span></label><label class="consent-check"><input id="consent-privacy" type="checkbox" data-consent="privacy" ' + (state.consentPrivacy ? 'checked' : '') + '><span><b>Подтверждаю ознакомление с политикой и согласие на обработку данных</b><small>В том числе понимаю, какие данные могут передаваться при Google-входе, AI-запросах и отдельно включённой облачной синхронизации.</small></span></label><button class="primary-button" data-legal-accept ' + (!checked ? 'disabled' : '') + '>Принять и продолжить <span>' + icon('arrow', 17) + '</span></button></section>' +
+    '<section class="consent-panel"><label class="consent-check"><input id="consent-terms" type="checkbox" data-consent="terms" ' + (state.consentTerms ? 'checked' : '') + '><span><b>Принимаю пользовательское соглашение</b><small>Подтверждаю, что ознакомился с условиями использования AUREX AI.</small></span></label><label class="consent-check"><input id="consent-privacy" type="checkbox" data-consent="privacy" ' + (state.consentPrivacy ? 'checked' : '') + '><span><b>Ознакомлен с политикой конфиденциальности</b><small>Понимаю, какие данные обрабатываются, где они хранятся и какие внешние сервисы участвуют в работе.</small></span></label><label class="consent-check"><input id="consent-personal-data" type="checkbox" data-consent="personalData" ' + (state.consentPersonalData ? 'checked' : '') + '><span><b>Даю согласие на обработку персональных данных</b><small>Отдельно ознакомился с целями, составом данных и условиями обработки, изложенными в документе согласия.</small></span></label><button class="primary-button" data-legal-accept ' + (!checked ? 'disabled' : '') + '>Принять и продолжить <span>' + icon('arrow', 17) + '</span></button></section>' +
     '<p class="fine-print">Документы содержат поля оператора, которые необходимо заполнить до публичного запуска. Проверьте разделы документов перед подтверждением.</p>';
   return shell(content, 'Документы', 'Соглашения и конфиденциальность', true);
 }
@@ -737,11 +738,12 @@ function bindEvents() {
   document.querySelectorAll('[data-consent]').forEach(input => input.addEventListener('change', () => {
     if (input.dataset.consent === 'terms') state.consentTerms = input.checked;
     if (input.dataset.consent === 'privacy') state.consentPrivacy = input.checked;
+    if (input.dataset.consent === 'personalData') state.consentPersonalData = input.checked;
     const accept = $('[data-legal-accept]');
-    if (accept) accept.disabled = !(state.consentTerms && state.consentPrivacy);
+    if (accept) accept.disabled = !(state.consentTerms && state.consentPrivacy && state.consentPersonalData);
   }));
   document.querySelectorAll('[data-legal-accept]').forEach(button => button.addEventListener('click', () => {
-    if (!state.consentTerms || !state.consentPrivacy) return;
+    if (!state.consentTerms || !state.consentPrivacy || !state.consentPersonalData) return;
     localStorage.setItem(LEGAL_ACCEPT_KEY, JSON.stringify({ version: LEGAL_VERSION, acceptedAt: new Date().toISOString() }));
     state.page = 'auth';
     render();

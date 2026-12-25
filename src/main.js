@@ -1,18 +1,28 @@
 import './style.css';
 import { analyzeFile, escapeHtml, formatBytes } from './core/analyzer.js';
+import { supabase, signInWithGoogle, registerAuthDeepLinks } from './auth.js';
+import { LEGAL_DOCUMENTS, LEGAL_VERSION, LEGAL_UPDATED } from './legal.js';
 
 const $ = selector => document.querySelector(selector);
 const STORAGE_KEY = 'aurex-ai.history.v1';
 const SETTINGS_KEY = 'aurex-ai.settings.v1';
 const AI_STORAGE_KEY = 'aurex-ai.chat.v1';
-const SUPABASE_URL = 'https://fslmcxlsfmqbdpprryob.supabase.co';
-const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_GZfkLy4MKqhQdDbjN520iQ_z_Ykbaw4';
+const FIRST_RUN_KEY = 'aurex-ai.intro-complete.v1';
+const LEGAL_ACCEPT_KEY = 'aurex-ai.legal-consent.v1';
+const GUEST_MODE_KEY = 'aurex-ai.guest-mode.v1';
+const SYNC_TABLE = 'aurex_user_data';
 
 const MAX_FILES = 20;
 const MAX_FILE_SIZE = 100 * 1024 * 1024;
 
+function initialPage() {
+  if (localStorage.getItem(FIRST_RUN_KEY) !== 'true') return 'welcome';
+  if (!localStorage.getItem(LEGAL_ACCEPT_KEY)) return 'legal';
+  return localStorage.getItem(GUEST_MODE_KEY) === 'true' ? 'home' : 'auth';
+}
+
 const state = {
-  page: 'home',
+  page: initialPage(),
   queue: [],
   reports: loadHistory(),
   activeReportId: null,
@@ -23,7 +33,14 @@ const state = {
   toast: '',
   settings: loadSettings(),
   aiMessages: loadAiMessages(),
-  aiSending: false
+  aiSending: false,
+  user: null,
+  authMode: 'guest',
+  syncStatus: 'off',
+  syncTimer: null,
+  legalDoc: 'agreement',
+  consentTerms: false,
+  consentPrivacy: false
 };
 
 function loadHistory() {
@@ -45,18 +62,161 @@ function loadAiMessages() {
 }
 
 function persistAiMessages() {
-  try { localStorage.setItem(AI_STORAGE_KEY, JSON.stringify(state.aiMessages.slice(-40))); }
-  catch { notify('Не удалось сохранить историю AI-чата'); }
+  try {
+    if (state.settings.saveAiHistory === false) localStorage.removeItem(AI_STORAGE_KEY);
+    else localStorage.setItem(AI_STORAGE_KEY, JSON.stringify(state.aiMessages.slice(-40)));
+    queueCloudSync();
+  } catch { notify('Не удалось сохранить историю AI-чата'); }
 }
 
 function persistHistory() {
   if (state.settings.storeHistory === false) return;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.reports.slice(0, 30))); }
-  catch { notify('Недостаточно места для сохранения истории'); }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.reports.slice(0, 30)));
+    queueCloudSync();
+  } catch { notify('Недостаточно места для сохранения истории'); }
 }
 
 function persistSettings() {
   localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+  queueCloudSync();
+}
+
+function queueCloudSync() {
+  if (!state.user || state.settings.syncEnabled !== true) return;
+  window.clearTimeout(state.syncTimer);
+  state.syncTimer = window.setTimeout(() => syncCloudData(false), 900);
+}
+
+function mergeByKey(remote = [], local = [], keyFn = item => item.id) {
+  const values = new Map();
+  [...remote, ...local].forEach(item => {
+    if (!item) return;
+    const key = keyFn(item);
+    if (key) values.set(key, item);
+  });
+  return [...values.values()];
+}
+
+async function syncCloudData(showToast = false) {
+  if (!state.user || state.settings.syncEnabled !== true) {
+    state.syncStatus = 'off';
+    return;
+  }
+  state.syncStatus = 'syncing';
+  try {
+    const { data, error } = await supabase.from(SYNC_TABLE)
+      .select('payload, updated_at')
+      .eq('user_id', state.user.id)
+      .maybeSingle();
+    if (error) throw error;
+    const remote = data?.payload || {};
+    const reports = mergeByKey(remote.reports || [], state.reports || [], item => item.id || item.sha256);
+      .sort((a, b) => new Date(b.analyzedAt || 0) - new Date(a.analyzedAt || 0))
+      .slice(0, 30);
+    const aiMessages = mergeByKey(remote.aiMessages || [], state.aiMessages || [],
+      item => [item.role, item.at, item.content].join('|'))
+      .sort((a, b) => Number(a.at || 0) - Number(b.at || 0)).slice(-40);
+    state.reports = reports;
+    state.aiMessages = state.settings.saveAiHistory === false ? [] : aiMessages;
+    state.settings = { ...(remote.settings || {}), ...state.settings, syncEnabled: true };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state.reports));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(state.settings));
+    if (state.settings.saveAiHistory === false) localStorage.removeItem(AI_STORAGE_KEY);
+    else localStorage.setItem(AI_STORAGE_KEY, JSON.stringify(state.aiMessages));
+    const payload = {
+      version: 1,
+      reports: state.reports,
+      settings: state.settings,
+      aiMessages: state.aiMessages,
+      updatedAt: new Date().toISOString()
+    };
+    const { error: saveError } = await supabase.from(SYNC_TABLE).upsert({
+      user_id: state.user.id,
+      payload,
+      updated_at: new Date().toISOString()
+    }, { onConflict: 'user_id' });
+    if (saveError) throw saveError;
+    state.syncStatus = 'synced';
+    if (showToast) notify('Синхронизация завершена');
+  } catch (error) {
+    console.error('AUREX cloud sync:', error);
+    state.syncStatus = 'error';
+    if (showToast) notify('Синхронизация не выполнена: ' + (error?.message || 'ошибка сервера'));
+  }
+  if (state.page === 'settings' || state.page === 'profile') render();
+}
+
+function handleAuthSession(session) {
+  if (session?.user) {
+    state.user = session.user;
+    state.authMode = 'account';
+    localStorage.removeItem(GUEST_MODE_KEY);
+    if (localStorage.getItem(LEGAL_ACCEPT_KEY)) {
+      state.page = 'home';
+      if (state.settings.syncEnabled === true) window.setTimeout(() => syncCloudData(false), 0);
+    } else state.page = 'legal';
+  } else {
+    state.user = null;
+    state.authMode = 'guest';
+    if (localStorage.getItem(LEGAL_ACCEPT_KEY) && localStorage.getItem(GUEST_MODE_KEY) !== 'true') state.page = 'auth';
+  }
+  render();
+}
+
+async function bootApp() {
+  try {
+    await registerAuthDeepLinks(message => notify(message));
+  } catch (error) {
+    console.warn('AUREX deep link listener:', error);
+  }
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'SIGNED_OUT') {
+      handleAuthSession(session);
+    }
+  });
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    if (data.session?.user) {
+      state.user = data.session.user;
+      state.authMode = 'account';
+      localStorage.removeItem(GUEST_MODE_KEY);
+      state.page = localStorage.getItem(LEGAL_ACCEPT_KEY) ? 'home' : 'legal';
+      if (state.page === 'home' && state.settings.syncEnabled === true) await syncCloudData(false);
+    } else if (localStorage.getItem(LEGAL_ACCEPT_KEY) && localStorage.getItem(GUEST_MODE_KEY) !== 'true') {
+      state.page = 'auth';
+    }
+  } catch (error) {
+    console.warn('AUREX session restore:', error);
+    if (localStorage.getItem(LEGAL_ACCEPT_KEY) && localStorage.getItem(GUEST_MODE_KEY) !== 'true') state.page = 'auth';
+  }
+  render();
+}
+
+function welcomePage() {
+  const content = '<section class="welcome-screen"><div class="welcome-mark">A</div><div class="eyebrow">AUREX AI · FILE SECURITY</div><h1>Безопасность,<br><span>основанная на фактах.</span></h1><p>Проверяйте файлы локально, изучайте технические признаки и получайте понятные объяснения от AI Analyst.</p><div class="welcome-points"><div><span>' + icon('shield', 18) + '</span><b>Локальный анализ</b><small>Исходные файлы остаются на устройстве.</small></div><div><span>' + icon('chart', 18) + '</span><b>Понятные отчёты</b><small>Показываем проверки, находки и ограничения.</small></div><div><span>' + icon('lock', 18) + '</span><b>Контроль данных</b><small>Синхронизация включается только по вашему выбору.</small></div></div><button class="primary-button" data-intro-next>Продолжить <span>' + icon('arrow', 17) + '</span></button><small class="welcome-version">ПЕРВОЕ ЗНАКОМСТВО · 1 / 2</small></section>';
+  return shell(content, 'Добро пожаловать', 'Знакомство с AUREX AI', true);
+}
+
+function legalPage() {
+  const checked = state.consentTerms && state.consentPrivacy;
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">ПЕРЕД НАЧАЛОМ РАБОТЫ</div><h1>Условия и данные</h1><p>Ознакомьтесь с документами и подтвердите согласие. Вы сможете открыть их позднее в настройках.</p></section>' +
+    '<div class="legal-doc-links"><button data-legal-doc="agreement"><span>' + icon('file', 18) + '</span><b>Пользовательское соглашение</b>' + icon('arrow', 16) + '</button><button data-legal-doc="privacy"><span>' + icon('lock', 18) + '</span><b>Политика конфиденциальности</b>' + icon('arrow', 16) + '</button><button data-legal-doc="consent"><span>' + icon('shield', 18) + '</span><b>Согласие на обработку данных</b>' + icon('arrow', 16) + '</button></div>' +
+    '<section class="consent-panel"><label class="consent-check"><input id="consent-terms" type="checkbox" data-consent="terms" ' + (state.consentTerms ? 'checked' : '') + '><span><b>Принимаю пользовательское соглашение</b><small>Подтверждаю, что ознакомился с условиями использования AUREX AI.</small></span></label><label class="consent-check"><input id="consent-privacy" type="checkbox" data-consent="privacy" ' + (state.consentPrivacy ? 'checked' : '') + '><span><b>Подтверждаю ознакомление с политикой и согласие на обработку данных</b><small>В том числе понимаю, какие данные могут передаваться при Google-входе, AI-запросах и отдельно включённой облачной синхронизации.</small></span></label><button class="primary-button" data-legal-accept ' + (!checked ? 'disabled' : '') + '>Принять и продолжить <span>' + icon('arrow', 17) + '</span></button></section>' +
+    '<p class="fine-print">Документы содержат поля оператора, которые необходимо заполнить до публичного запуска. Проверьте разделы документов перед подтверждением.</p>';
+  return shell(content, 'Документы', 'Соглашения и конфиденциальность', true);
+}
+
+function authPage() {
+  const content = '<section class="auth-screen"><div class="auth-mark">A</div><div class="eyebrow">AUREX AI ACCOUNT</div><h1>Ваше пространство<br><span>безопасности.</span></h1><p>Войдите через Google, чтобы сохранять профиль и синхронизировать данные между устройствами.</p><button class="google-button" data-google-login><span class="google-g">G</span><b>Продолжить с Google</b><span>' + icon('arrow', 17) + '</span></button><div class="auth-divider"><span>или</span></div><button class="guest-button" data-guest-mode>Войти как гость</button><small class="auth-note">Гостевой режим работает без аккаунта. История остаётся на этом устройстве, пока вы не очистите данные приложения.</small><div class="auth-legal"><button data-legal-doc="agreement">Соглашение</button><span>·</span><button data-legal-doc="privacy">Конфиденциальность</button><span>·</span><button data-legal-doc="consent">Обработка данных</button></div></section>';
+  return shell(content, 'Вход', 'Аккаунт AUREX AI', true);
+}
+
+function legalDocumentPage() {
+  const doc = LEGAL_DOCUMENTS[state.legalDoc] || LEGAL_DOCUMENTS.agreement;
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX AI · ДОКУМЕНТЫ</div><h1>' + escapeHtml(doc.title) + '</h1><p>' + escapeHtml(doc.subtitle) + '</p></section><section class="legal-text-card"><div class="legal-version">Редакция ' + LEGAL_VERSION + ' · ' + LEGAL_UPDATED + '</div><pre>' + escapeHtml(doc.body) + '</pre></section><button class="secondary-button" data-back>Вернуться назад</button>';
+  return shell(content, doc.title, 'Правовая информация', true);
 }
 
 function icon(name, size = 20) {
@@ -378,11 +538,13 @@ async function sendAiMessage(text) {
 }
 
 function profilePage() {
-  const content = '<section class="profile-hero"><span class="profile-avatar">A</span><div><small>SECURITY WORKSPACE</small><h1>AUREX AI</h1><p>Локальный профиль приложения</p></div></section>' +
+  const identity = state.user ? (state.user.email || 'Google аккаунт') : 'Гостевой режим';
+  const content = '<section class="profile-hero"><span class="profile-avatar">A</span><div><small>SECURITY WORKSPACE</small><h1>AUREX AI</h1><p>' + escapeHtml(identity) + '</p></div></section>' +
     '<section class="profile-menu">' +
     '<button data-page="analytics">' + icon('chart', 19) + '<span><b>Статистика</b><small>История и результаты анализа</small></span>' + icon('arrow', 16) + '</button>' +
     '<button data-page="notifications">' + icon('bell', 19) + '<span><b>Уведомления</b><small>События проверок</small></span>' + icon('arrow', 16) + '</button>' +
     '<button data-page="settings">' + icon('settings', 19) + '<span><b>Настройки</b><small>Приватность и параметры</small></span>' + icon('arrow', 16) + '</button>' +
+    '<button data-page="legal">' + icon('file', 19) + '<span><b>Документы</b><small>Соглашение и политика конфиденциальности</small></span>' + icon('arrow', 16) + '</button>' +
     '<button data-page="subscription">' + icon('lock', 19) + '<span><b>Подписка AUREX Premium</b><small>Тарифы и дополнительные возможности</small></span>' + icon('arrow', 16) + '</button>' +
     '</section>' +
     '<section class="about-card"><small>О ПРИЛОЖЕНИИ</small><b>AUREX AI <span>v0.2.0</span></b><p>Профессиональный анализ файлов с акцентом на прозрачные технические доказательства.</p><span class="about-note">Package: com.aurexai.app</span></section>';
@@ -402,13 +564,21 @@ function analyticsPage() {
 
 function settingsPage() {
   const rows = [
-    ['storeHistory', 'Сохранять историю', 'Хранить метаданные и отчёты локально'],
-    ['privacyNotice', 'Показывать напоминание о приватности', 'Уведомлять перед подключением внешних сервисов']
+    ['storeHistory', 'Сохранять историю проверок', 'Хранить отчёты и метаданные на устройстве'],
+    ['saveAiHistory', 'Сохранять историю AI Analyst', 'Запоминать диалоги на этом устройстве и в синхронизации'],
+    ['syncEnabled', 'Облачная синхронизация', 'Синхронизировать отчёты и настройки между устройствами'],
+    ['privacyNotice', 'Напоминания о приватности', 'Показывать предупреждения перед внешними AI-запросами']
   ];
-  const content = '<section class="page-intro compact-intro"><div class="eyebrow">PREFERENCES</div><h1>Настройки</h1><p>Настройки интерфейса и локального хранения.</p></section>' +
-    '<section class="settings-list">' + rows.map(row => '<label class="setting-row"><span><b>' + row[1] + '</b><small>' + row[2] + '</small></span><input type="checkbox" data-setting="' + row[0] + '" ' + (state.settings[row[0]] !== false ? 'checked' : '') + '><i></i></label>').join('') + '</section>' +
-    '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Приватность</b></div><p>Выбранные файлы не отправляются на сервер в текущей версии. В истории сохраняются имя, тип, размер, хеш и результаты статического анализа — не само содержимое файла.</p></section>' +
-    '<button class="secondary-button" data-clear-history>Очистить локальную историю</button>';
+  const syncLabel = state.syncStatus === 'syncing' ? 'Выполняется…' : state.syncStatus === 'synced' ? 'Синхронизировано' : state.syncStatus === 'error' ? 'Ошибка синхронизации' : 'Отключена';
+  const accountLabel = state.user ? (state.user.email || 'Google аккаунт') : 'Гостевой режим';
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">PREFERENCES & ACCOUNT</div><h1>Настройки</h1><p>Управление аккаунтом, данными, синхронизацией и приватностью.</p></section>' +
+    '<section class="settings-account"><div><small>ТЕКУЩИЙ ПРОФИЛЬ</small><b>' + escapeHtml(accountLabel) + '</b><span>' + (state.user ? 'Аккаунт подключён' : 'Данные хранятся локально') + '</span></div>' + (state.user ? '<button class="text-button" data-sign-out>Выйти</button>' : '<button class="text-button" data-page="auth">Войти</button>') + '</section>' +
+    '<section class="settings-group"><div class="settings-group-title">ДАННЫЕ И ПРИВАТНОСТЬ</div><div class="settings-list">' + rows.map(row => '<label class="setting-row"><span><b>' + row[1] + '</b><small>' + row[2] + '</small></span><input type="checkbox" data-setting="' + row[0] + '" ' + (row[0] === 'syncEnabled' ? state.settings.syncEnabled === true : state.settings[row[0]] !== false) + '><i></i></label>').join('') + '</div></section>' +
+    '<section class="sync-status-card"><div><small>ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ</small><b>' + syncLabel + '</b><span>' + (state.user ? 'Данные аккаунта защищены правилами доступа пользователя.' : 'Войдите через Google и включите синхронизацию, чтобы использовать её.') + '</span></div><button class="secondary-button compact" data-sync-now ' + (!state.user || state.settings.syncEnabled !== true ? 'disabled' : '') + '>Синхронизировать</button></section>' +
+    '<section class="settings-group"><div class="settings-group-title">УПРАВЛЕНИЕ ДАННЫМИ</div><div class="settings-action-list"><button data-export-data><span>' + icon('file', 18) + '</span><span><b>Экспортировать данные</b><small>Скачать локальные отчёты и настройки в JSON</small></span>' + icon('arrow', 16) + '</button><button data-clear-history><span>' + icon('trash', 18) + '</span><span><b>Очистить историю проверок</b><small>Удалить сохранённые локальные отчёты</small></span>' + icon('arrow', 16) + '</button>' + (state.user ? '<button data-delete-cloud><span>' + icon('lock', 18) + '</span><span><b>Удалить облачные данные</b><small>Удалить синхронизированную запись аккаунта</small></span>' + icon('arrow', 16) + '</button>' : '') + '</div></section>' +
+    '<section class="settings-group"><div class="settings-group-title">ЮРИДИЧЕСКАЯ ИНФОРМАЦИЯ</div><div class="settings-action-list">' + Object.entries(LEGAL_DOCUMENTS).map(([key, doc]) => '<button data-legal-doc="' + key + '"><span>' + icon('file', 18) + '</span><span><b>' + escapeHtml(doc.title) + '</b><small>' + escapeHtml(doc.subtitle) + '</small></span>' + icon('arrow', 16) + '</button>').join('') + '</div></section>' +
+    '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Как работают данные</b></div><p>Исходные файлы проверяются локально и не загружаются в облако автоматически. Для синхронизации передаются только метаданные отчётов, настройки и история AI-чата. AI Analyst получает текст запроса и выбранный структурированный отчёт. Серверный проект размещён в Ирландии (ЕС); до публичного запуска необходимо проверить применимые требования к локализации и трансграничной передаче данных.</p></section>' +
+    '<p class="fine-print">AUREX AI · версия 0.2.0 · юридические документы требуют заполнения реквизитов оператора перед публикацией.</p>';
   return shell(content, 'Настройки', 'Приватность и приложение', true);
 }
 
@@ -429,7 +599,11 @@ function subscriptionPage() {
 
 function render() {
   let html;
-  if (state.page === 'home') html = homePage();
+  if (state.page === 'welcome') html = welcomePage();
+  else if (state.page === 'legal') html = legalPage();
+  else if (state.page === 'auth') html = authPage();
+  else if (state.page === 'legal-document') html = legalDocumentPage();
+  else if (state.page === 'home') html = homePage();
   else if (state.page === 'scanner') html = scannerPage();
   else if (state.page === 'vault') html = vaultPage();
   else if (state.page === 'report') html = reportPage();
@@ -522,6 +696,66 @@ async function startScan() {
 
 function bindEvents() {
   document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => go(button.dataset.page)));
+  document.querySelectorAll('[data-intro-next]').forEach(button => button.addEventListener('click', () => {
+    localStorage.setItem(FIRST_RUN_KEY, 'true');
+    go(localStorage.getItem(LEGAL_ACCEPT_KEY) ? 'auth' : 'legal');
+  }));
+  document.querySelectorAll('[data-legal-doc]').forEach(button => button.addEventListener('click', () => {
+    state.legalDoc = button.dataset.legalDoc;
+    go('legal-document');
+  }));
+  document.querySelectorAll('[data-consent]').forEach(input => input.addEventListener('change', () => {
+    if (input.dataset.consent === 'terms') state.consentTerms = input.checked;
+    if (input.dataset.consent === 'privacy') state.consentPrivacy = input.checked;
+    const accept = $('[data-legal-accept]');
+    if (accept) accept.disabled = !(state.consentTerms && state.consentPrivacy);
+  }));
+  document.querySelectorAll('[data-legal-accept]').forEach(button => button.addEventListener('click', () => {
+    if (!state.consentTerms || !state.consentPrivacy) return;
+    localStorage.setItem(LEGAL_ACCEPT_KEY, JSON.stringify({ version: LEGAL_VERSION, acceptedAt: new Date().toISOString() }));
+    state.page = 'auth';
+    render();
+  }));
+  document.querySelectorAll('[data-google-login]').forEach(button => button.addEventListener('click', async () => {
+    button.disabled = true;
+    button.textContent = 'Подключение Google…';
+    try { await signInWithGoogle(); }
+    catch (error) { notify(error?.message || 'Не удалось начать вход через Google'); render(); }
+  }));
+  document.querySelectorAll('[data-guest-mode]').forEach(button => button.addEventListener('click', () => {
+    localStorage.setItem(GUEST_MODE_KEY, 'true');
+    state.authMode = 'guest';
+    state.user = null;
+    go('home');
+  }));
+  document.querySelectorAll('[data-sign-out]').forEach(button => button.addEventListener('click', async () => {
+    if (!window.confirm('Выйти из Google-аккаунта? Локальные данные останутся на устройстве.')) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) { notify('Не удалось выйти: ' + error.message); return; }
+    localStorage.setItem(GUEST_MODE_KEY, 'true');
+    state.user = null;
+    state.authMode = 'guest';
+    go('home');
+  }));
+  document.querySelectorAll('[data-sync-now]').forEach(button => button.addEventListener('click', () => syncCloudData(true)));
+  document.querySelectorAll('[data-export-data]').forEach(button => button.addEventListener('click', () => {
+    const payload = { exportedAt: new Date().toISOString(), reports: state.reports, settings: state.settings, aiMessages: state.aiMessages };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'aurex-ai-data-' + new Date().toISOString().slice(0, 10) + '.json';
+    anchor.click();
+    URL.revokeObjectURL(url);
+    notify('Экспорт подготовлен');
+  }));
+  document.querySelectorAll('[data-delete-cloud]').forEach(button => button.addEventListener('click', async () => {
+    if (!state.user || !window.confirm('Удалить все синхронизированные данные AUREX AI из облака? Локальная копия останется.')) return;
+    const { error } = await supabase.from(SYNC_TABLE).delete().eq('user_id', state.user.id);
+    if (error) { notify('Не удалось удалить облачные данные: ' + error.message); return; }
+    state.syncStatus = 'off';
+    notify('Облачные данные удалены');
+    render();
+  }));
   document.querySelectorAll('[data-report]').forEach(button => button.addEventListener('click', () => {
     state.activeReportId = button.dataset.report;
     go('report');
@@ -600,7 +834,13 @@ function bindEvents() {
   document.querySelectorAll('[data-setting]').forEach(input => input.addEventListener('change', () => {
     state.settings[input.dataset.setting] = input.checked;
     persistSettings();
+    if (input.dataset.setting === 'syncEnabled' && input.checked && state.user) syncCloudData(false);
+    if (input.dataset.setting === 'saveAiHistory' && !input.checked) {
+      state.aiMessages = [];
+      persistAiMessages();
+    }
     notify('Настройки сохранены');
+    if (state.page === 'settings') render();
   }));
   $('[data-back]')?.addEventListener('click', () => go(state.page === 'finding' ? 'report' : state.page === 'report' ? 'vault' : 'profile'));
 }
@@ -624,4 +864,4 @@ function showSplash() {
 }
 
 showSplash();
-render();
+bootApp();

@@ -315,3 +315,24 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline
 @keyframes splash-glow{0%{opacity:0}100%{opacity:1}}
 .scan-button:not(:disabled){animation:scan-button-pulse 3.2s ease-in-out infinite}
 @keyframes scan-button-pulse{0%,100%{box-shadow:0 5px 18px rgba(93,82,123,.10)}50%{box-shadow:0 5px 22px rgba(126,108,170,.20)}}
+
+
+/* AUREX pro theme — synchronized from the supplied build */
+:root{--bg:#0a0b0d;--panel:#131519;--panel-2:#171a1f;--panel-3:#1c2026;--line:#272b33;--line-soft:#1e2128;--muted:#a3a8b3;--muted-2:#858b97;--text:#f2f3f5;--accent:#4c8dff;--accent-soft:#3b72d9;--accent-wash:rgba(76,141,255,.12)}
+.app-shell{padding-top:max(env(safe-area-inset-top,0px),32px);padding-bottom:calc(120px + env(safe-area-inset-bottom,0px))}
+body::before{content:"";position:fixed;inset:0 0 auto;height:max(env(safe-area-inset-top,0px),32px);background:var(--bg);z-index:30}
+.brand-mark,.splash-mark,.profile-avatar{font-size:0!important;background:url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACABAMAAAAxEHz4AAAAGFBMVEUTFRmFipXo6e1VWF8+QER3e4U6PEJ9gY3bAr2VAAACzUlEQVR42u2YzY7TMBDHJ+PuUiSE3IX7VvsEbp+gPAHiDYrEayHxKJX2BSrtGQhCWnEp61sRu004dOMk9ng8cY5kLnXS5O/5+GXsBGCyySabbDKhqW3qCuT/rkswozxYA7wd5YEFKMYIKAB4MiMEagCAzYgUXN0ALN6M8EADAFT5As/5M9kC784/ZbbAvq1FloDS598qV+DUDEymwLoZ3GcK2B5PwwXa3HE0Y4Ljs20k0wS2mAPAA7wEgLtjjge6HVY5IfT6gMkQ+Ng9KDNy8GMOLgegjoM9ULp7VA0PwbvFDBZY9Q/vBwvYKFUyAT+5UZoxzfHZlgMFtH/idqxANUyAWM/MWIFykIAWQ48CjtkkoIRjLgko4ZijGSUcczRjkuMtTzPycxUAO55msjgffrlsWjhcNgc/j1IP9l0eWndm0hCKntST8/yvGSxQ9P0phQIthof+JUom0OF42dsmkIAix3G998pnRAIrnwc2CchxbP1rlERABVInR3O1EQjUYTl3TKMJe9fahVA1IV+8cvMd0h7YcDqOZuQ5fn6QGZoxwXGykJjgOFlIX2Cmqf7B0Iyx/XHDMSRoLqJFrNty1LbQxGlSAKnGV3xVr2MkeCGoyDagQ/OWFYjuZHaxNcMry+oPuVY/xHszCpakfvlmXAjx9+TTJkKzVKBDaMnkYDGHSA7g7oW75Rj14FILXuE8mnspeWzL+T1QWDrXzT7mwYrjIfJII70Rs1z7VTGBzpJk2SRsIzmovTkKLdjJI7kNe+Q/bNxGBCy3z4zFjXw/pq273cJEP6atJAXIfpx8nyEFlimBihIo6H5MmyEEVum+RiWhBanUfjnxxr/vW5gE57i6Di8LPym40fsvfgi1JIJlCJ0K+3Ed7axUb8ZBHFdh8pvBhYjjtjc7mjF42lmOdfBhp7n8yv3123IMB4tsI/CpQeP6M0w22WST/a/2D4WprcAcDZKHAAAAAElFTkSuQmCC) center/cover no-repeat!important;border-color:var(--line)!important}
+.splash-mark{width:96px!important;height:96px!important;border-radius:22px}
+.brand-copy small,.eyebrow,.page-intro .eyebrow{display:none}
+.brand-copy b{font-size:16px;letter-spacing:3px}
+.greeting h1,.page-intro h1{font-size:26px;letter-spacing:-.5px;line-height:1.2}
+.greeting h1 span,.page-intro h1 span{color:var(--text)}
+.greeting p,.page-intro p{font-size:14px;color:var(--muted)}
+.topbar-title b{font-size:14px}.topbar-title small{font-size:11px}
+.drop-zone{border-style:solid;border-color:var(--line);background:var(--panel)}
+.drop-zone b{font-size:15px}.drop-zone>span:not(.drop-symbol){font-size:12px}.drop-zone small{font-size:11px}
+.primary-button{background:#2f6fe4;border-color:#2f6fe4;font-size:13px;letter-spacing:0;box-shadow:none}
+.primary-button:hover:not(:disabled){background:#3b7bf0;box-shadow:none}
+.secondary-button{font-size:13px;letter-spacing:0}
+.bottom-nav{background:#111317;border-color:var(--line)}
+.nav-item span{font-size:11px!important}.nav-item{color:#858b97}.nav-item.active{color:#7fb0ff;background:var(--accent-wash)}.nav-item.active .icon{filter:none}

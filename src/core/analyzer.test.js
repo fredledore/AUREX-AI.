@@ -87,7 +87,7 @@ function makeStoredZip(entries) {
 test('scans files nested inside ZIP containers', async () => {
   const nested = makeStoredZip({
     'readme.txt': 'ordinary archive member',
-    'payload.js': 'powershell -EncodedCommand SQBFAFgA'
+    'payload.dat': 'powershell -EncodedCommand SQBFAFgA'
   });
   const outer = makeStoredZip({
     'bundle.zip': new Uint8Array(await nested.arrayBuffer()),
@@ -97,5 +97,5 @@ test('scans files nested inside ZIP containers', async () => {
   const report = await analyzeFile(outer);
   const detection = report.findings.find(item => item.id === 'encoded-powershell');
   assert.ok(detection, 'expected encoded PowerShell indicator inside nested ZIP');
-  assert.equal(detection.source, 'bundle.zip!payload.js');
+  assert.equal(detection.source, 'bundle.zip!payload.dat');
 });

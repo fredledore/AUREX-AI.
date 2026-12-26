@@ -55,8 +55,6 @@ const state = {
   consentPrivacy: false,
   consentPersonalData: false,
   consentCloudScan: false,
-  updateInfo: null,
-  updateChecking: false
 };
 
 function loadHistory() {
@@ -377,7 +375,8 @@ function homePage() {
   const reports = state.reports.slice(0, 3);
   const totalFindings = state.reports.reduce((sum, item) => sum + (item.counts?.high || 0) + (item.counts?.medium || 0), 0);
   const score = securityScore();
-  const content = '<section class="greeting"><div class="eyebrow">PERSONAL FILE SECURITY</div><h1>Проверяйте спокойно.<br><span>Доверяйте фактам.</span></h1><p>Понятный анализ файлов и конкретные технические доказательства.</p></section>' +
+  const content = '<section class="security-pulse"><div class="pulse-visual"><span class="pulse-orbit pulse-orbit-one"></span><span class="pulse-orbit pulse-orbit-two"></span><span class="pulse-core">' + icon('shield', 25) + '</span><span class="pulse-sweep"></span></div><div class="pulse-content"><small>AUREX SECURITY PULSE</small><b>Система готова к проверке</b><span>Мониторинг состояния · ' + state.reports.length + ' отчётов в истории</span></div><span class="pulse-status"><i></i> READY</span></section>' +
+    '<section class="greeting"><div class="eyebrow">PERSONAL FILE SECURITY</div><h1>Проверяйте спокойно.<br><span>Доверяйте фактам.</span></h1><p>Понятный анализ файлов и конкретные технические доказательства.</p></section>' +
     '<section class="protection-card"><div class="protection-icon">' + icon('shield', 25) + '</div><div class="protection-copy"><small>' + (state.settings.cloudScanEnabled === true ? 'LOCAL + AUREX CLOUD' : 'ЛОКАЛЬНЫЙ СКАНЕР') + '</small><b>Готов к проверке</b><span>' + (state.settings.cloudScanEnabled === true ? 'Локальный анализ и облачные правила AUREX' : 'Файлы анализируются на этом устройстве') + '</span></div><span class="ready-dot"></span></section>' +
     '<section class="score-card"><div class="score-ring" style="--score:' + (score ?? 0) + '"><b>' + (score === null ? '—' : score) + '</b><small>/ 100</small></div><div class="score-copy"><small>AUREX SECURITY SCORE</small><b>' + (score === null ? 'Ожидает данных' : score >= 80 ? 'Хорошие результаты проверок' : score >= 55 ? 'Есть поводы для внимания' : 'Обнаружены значимые признаки') + '</b><span>' + (score === null ? 'Появится после первой проверки' : 'Индекс последних ' + Math.min(state.reports.length, 10) + ' отчётов · не гарантия безопасности') + '</span></div></section>' +
     '<section class="quick-tools"><label class="search-field quick-search"><span>' + icon('search', 18) + '</span><input id="quick-search" type="search" placeholder="Поиск по имени, SHA-256 или формату" value="' + escapeHtml(state.quickSearch || '') + '"></label><div id="quick-search-results"></div><div class="quick-action-grid"><button data-page="scanner">' + icon('scan', 18) + '<span>Сканировать файл</span></button><button data-page="vault">' + icon('vault', 18) + '<span>История проверок</span></button><button data-page="update-center">' + icon('settings', 18) + '<span>Обновления</span></button></div></section>' +
@@ -444,6 +443,7 @@ function reportCheckRow(title, detail, status, tone = 'done') {
 
 function reportChecks(report) {
   const checks = [];
+  const technicalChecks = [];
   checks.push(reportCheckRow('SHA-256', 'Полный файл обработан для вычисления контрольной суммы.', 'done'));
   const knownType = report.type?.id && report.type.id !== 'unknown' && report.type.id !== 'apk-unknown';
   checks.push(reportCheckRow('Определение формата', knownType ? 'Формат распознан по сигнатуре содержимого: ' + (report.type?.label || report.type.id) + '.' : 'Формат не удалось надёжно подтвердить по сигнатуре.', knownType ? 'done' : 'partial'));
@@ -465,9 +465,9 @@ function reportChecks(report) {
   else if (report.cloudScan?.status === 'error') checks.push(reportCheckRow('AUREX Cloud Engine', report.cloudScan.message || 'Облачная проверка завершилась ошибкой.', 'failed'));
   else if (report.cloudScan?.status === 'skipped') checks.push(reportCheckRow('AUREX Cloud Engine', report.cloudScan.reason || 'Облачная проверка не выполнялась.', 'skip'));
   else checks.push(reportCheckRow('AUREX Cloud Engine', 'Облачная проверка не включена для этого файла.', 'skip'));
-  checks.push(reportCheckRow('Коммерческие антивирусные движки', 'Сторонние лицензированные AV-движки пока не подключены; результат AUREX Cloud Rules не является multi-engine verdict.', 'skip'));
-  checks.push(reportCheckRow('Поведенческая песочница', 'Файл не запускался; поведение во время выполнения не исследовалось.', 'skip'));
-  return '<section class="report-section report-checks-section"><div class="report-section-title"><div><small>МЕТОДЫ АНАЛИЗА</small><h2>Что именно проверено</h2></div><span class="count-badge">' + checks.length + '</span></div><div class="report-check-list">' + checks.join('') + '</div></section>';
+  technicalChecks.push(reportCheckRow('Коммерческие антивирусные движки', 'Сторонние лицензированные AV-движки не подключены; облачный результат не является multi-engine verdict.', 'skip'));
+  technicalChecks.push(reportCheckRow('Поведенческая песочница', 'Файл не запускался; поведение во время выполнения не исследовалось.', 'skip'));
+  return '<section class="report-section report-checks-section"><div class="report-section-title"><div><small>МЕТОДЫ АНАЛИЗА</small><h2>Что именно проверено</h2></div><span class="count-badge">' + checks.length + '</span></div><div class="report-check-list">' + checks.join('') + '</div><details class="report-method-details"><summary>Технические ограничения и пропуски</summary><div class="report-check-list">' + technicalChecks.join('') + '</div></details></section>';
 }
 
 
@@ -476,9 +476,10 @@ function cloudScanSection(report) {
   if (!cloud) return '';
   const status = cloud.status === 'completed' ? 'Проверка завершена' : cloud.status === 'error' ? 'Ошибка проверки' : 'Не выполнялась';
   const details = cloud.status === 'completed'
-    ? '<div class="report-detail-grid"><div><span>Движок</span><b>AUREX Cloud Rules</b></div><div><span>Обработано</span><b>' + formatBytes(cloud.scannedBytes || 0) + '</b></div><div><span>Обнаружено</span><b>' + (cloud.findings || []).length + '</b></div><div><span>Время</span><b>' + formatDate(cloud.checkedAt) + '</b></div></div><p>Это собственные серверные эвристические правила AUREX. Они не являются набором независимых коммерческих антивирусов.</p>'
+    ? '<div class="report-detail-grid"><div><span>Движок</span><b>AUREX Cloud</b></div><div><span>Обработано</span><b>' + formatBytes(cloud.scannedBytes || 0) + '</b></div><div><span>Обнаружено</span><b>' + (cloud.findings || []).length + '</b></div><div><span>Время</span><b>' + formatDate(cloud.checkedAt) + '</b></div></div>'
     : '<p>' + escapeHtml(cloud.reason || cloud.message || 'Для этого файла облачная проверка не выполнялась.') + '</p>';
-  return '<section class="report-section cloud-scan-card"><div class="report-section-title"><div><small>AUREX CLOUD SECURITY</small><h2>' + status + '</h2></div><span class="status-pill ' + (cloud.status === 'completed' ? 'neutral' : cloud.status === 'error' ? 'danger' : 'warning') + '">' + (cloud.status === 'completed' ? 'AUREX Cloud' : cloud.status === 'error' ? 'Ошибка' : 'Пропуск') + '</span></div>' + details + (cloud.limitations?.length ? '<ul>' + cloud.limitations.map(item => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>' : '') + '</section>';
+  const technical = '<p>Облачная проверка использует собственные статические правила AUREX. Она не является независимым multi-engine-сканированием.</p>' + (cloud.limitations?.length ? '<ul>' + cloud.limitations.map(item => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>' : '');
+  return '<section class="report-section cloud-scan-card"><div class="report-section-title"><div><small>AUREX CLOUD SECURITY</small><h2>' + status + '</h2></div><span class="status-pill ' + (cloud.status === 'completed' ? 'neutral' : cloud.status === 'error' ? 'danger' : 'warning') + '">' + (cloud.status === 'completed' ? 'AUREX Cloud' : cloud.status === 'error' ? 'Ошибка' : 'Пропуск') + '</span></div>' + details + '<details class="report-method-details"><summary>Подробности облачной проверки</summary>' + technical + '</details></section>';
 }
 
 function reportPage() {
@@ -635,24 +636,11 @@ function profilePage() {
     '<button data-page="settings">' + icon('settings', 19) + '<span><b>Настройки</b><small>Приватность и параметры</small></span>' + icon('arrow', 16) + '</button>' +
     '<button data-page="legal">' + icon('file', 19) + '<span><b>Документы</b><small>Соглашение и политика конфиденциальности</small></span>' + icon('arrow', 16) + '</button>' +
     '<button data-page="subscription">' + icon('lock', 19) + '<span><b>Подписка AUREX Premium</b><small>Тарифы и дополнительные возможности</small></span>' + icon('arrow', 16) + '</button>' +
-    '<button data-page="update-center">' + icon('settings', 19) + '<span><b>Центр обновлений</b><small>Версия приложения и новые релизы</small></span>' + icon('arrow', 16) + '</button>' +
     '</section>' +
-    '<section class="about-card"><small>О ПРИЛОЖЕНИИ</small><b>AUREX AI <span>v0.3.0</span></b><p>Профессиональный анализ файлов с акцентом на прозрачные технические доказательства.</p><span class="about-note">Package: com.aurexai.app</span></section>';
+    '<section class="about-card"><small>О ПРИЛОЖЕНИИ</small><b>AUREX AI</b><p>Профессиональный анализ файлов с акцентом на прозрачные технические доказательства.</p><span class="about-note">Package: com.aurexai.app</span></section>';
   return shell(content, 'Профиль', 'Аккаунт и параметры');
 }
 
-
-function updateCenterPage() {
-  const info = state.updateInfo;
-  const status = state.updateChecking ? 'Проверяем наличие релиза…' : info?.status === 'available' ? 'Доступна новая версия' : info?.status === 'current' ? 'Установлена последняя опубликованная версия' : info?.status === 'none' ? 'Опубликованных релизов пока нет' : info?.status === 'error' ? 'Не удалось проверить обновления' : 'Проверка ещё не выполнялась';
-  const detail = info?.notes || info?.message || 'Проверка обращается к публичной странице релизов GitHub. Обновление не устанавливается автоматически.';
-  const version = info?.latest || 'Неизвестна';
-  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX UPDATE CENTER</div><h1>Центр обновлений</h1><p>Сведения о версии приложения и доступных опубликованных релизах.</p></section>' +
-    '<section class="update-card"><div class="update-mark">' + icon('shield', 25) + '</div><div><small>УСТАНОВЛЕННАЯ ВЕРСИЯ</small><h2>AUREX AI ' + APP_VERSION + '</h2><p>Локальный движок · версия приложения</p></div></section>' +
-    '<section class="update-status"><small>СОСТОЯНИЕ ОБНОВЛЕНИЙ</small><b>' + status + '</b><span>' + escapeHtml(detail) + '</span><div class="update-version-row"><span>Последний опубликованный релиз</span><b>' + escapeHtml(version) + '</b></div><button class="primary-button" data-check-updates ' + (state.updateChecking ? 'disabled' : '') + '>' + (state.updateChecking ? 'ПРОВЕРКА…' : 'ПРОВЕРИТЬ ОБНОВЛЕНИЯ') + '</button></section>' +
-    '<section class="method-card"><div class="method-title">' + icon('info', 18) + '<b>Как устанавливаются обновления</b></div><p>Центр проверяет опубликованные релизы репозитория. Он не загружает и не устанавливает APK автоматически. Перед установкой проверяйте источник и подпись пакета.</p></section>';
-  return shell(content, 'Обновления', 'Версии приложения и движка', true);
-}
 
 function analyticsPage() {
   const total = state.reports.length;
@@ -682,7 +670,8 @@ function settingsPage() {
     '<section class="settings-group"><div class="settings-group-title">УПРАВЛЕНИЕ ДАННЫМИ</div><div class="settings-action-list"><button data-export-data><span>' + icon('file', 18) + '</span><span><b>Экспортировать данные</b><small>Скачать локальные отчёты и настройки в JSON</small></span>' + icon('arrow', 16) + '</button><button data-clear-history><span>' + icon('trash', 18) + '</span><span><b>Очистить историю проверок</b><small>Удалить сохранённые локальные отчёты</small></span>' + icon('arrow', 16) + '</button>' + (state.user ? '<button data-delete-cloud><span>' + icon('lock', 18) + '</span><span><b>Удалить облачные данные</b><small>Удалить синхронизированную запись аккаунта</small></span>' + icon('arrow', 16) + '</button>' : '') + '</div></section>' +
     '<section class="settings-group"><div class="settings-group-title">ЮРИДИЧЕСКАЯ ИНФОРМАЦИЯ</div><div class="settings-action-list">' + Object.entries(LEGAL_DOCUMENTS).map(([key, doc]) => '<button data-legal-doc="' + key + '"><span>' + icon('file', 18) + '</span><span><b>' + escapeHtml(doc.title) + '</b><small>' + escapeHtml(doc.subtitle) + '</small></span>' + icon('arrow', 16) + '</button>').join('') + '</div></section>' +
     '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Как работают данные</b></div><p>Локальная проверка всегда остаётся доступной. При отдельном согласии и включённой настройке «Облачная проверка AUREX» файлы до 50 МБ автоматически отправляются на сервер проекта в Ирландии (ЕС), проходят проверку AUREX Cloud Rules и удаляются после обработки. Эта функция доступна только после входа в аккаунт. Коммерческие сторонние антивирусные движки пока не подключены. Синхронизация отчётов и AI-чата настраивается отдельно. До публичного запуска необходимо проверить применимые требования к локализации и трансграничной передаче данных.</p></section>' +
-    '<p class="fine-print">AUREX AI · версия 0.3.0 · юридические документы требуют заполнения реквизитов оператора перед публикацией.</p>';
+    '<section class="settings-group"><div class="settings-group-title">О ПРИЛОЖЕНИИ</div><div class="settings-list"><div class="setting-row"><span><b>Версия приложения</b><small>AUREX AI · установленная версия</small></span><strong class="app-version-value">' + APP_VERSION + '</strong></div><div class="setting-row"><span><b>Package name</b><small>Идентификатор Android-приложения</small></span><strong class="app-version-value">com.aurexai.app</strong></div></div></section>' +
+     '<p class="fine-print">Юридические документы требуют заполнения реквизитов оператора перед публичной публикацией.</p>';
   return shell(content, 'Настройки', 'Приватность и приложение', true);
 }
 
@@ -718,7 +707,6 @@ function render() {
   else if (state.page === 'settings') html = settingsPage();
   else if (state.page === 'notifications') html = notificationsPage();
   else if (state.page === 'subscription') html = subscriptionPage();
-  else if (state.page === 'update-center') html = updateCenterPage();
   else html = homePage();
   $('#app').innerHTML = html;
   bindEvents();
@@ -1074,36 +1062,7 @@ function bindEvents() {
     results.querySelectorAll('[data-quick-report]').forEach(button => button.addEventListener('click', () => { state.activeReportId = button.dataset.quickReport; go('report'); }));
   });
   $('#quick-search')?.dispatchEvent(new Event('input'));
-  document.querySelectorAll('[data-check-updates]').forEach(button => button.addEventListener('click', async () => {
-    if (state.updateChecking) return;
-    state.updateChecking = true;
-    render();
-    try {
-      const response = await fetch('https://api.github.com/repos/fredledore/AUREX-AI./releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
-      if (response.status === 404) state.updateInfo = { status: 'none', latest: '—', message: 'GitHub пока не содержит опубликованного релиза. Сборки из Actions не считаются публичными релизами.' };
-      else if (!response.ok) throw new Error('GitHub API: HTTP ' + response.status);
-      else {
-        const release = await response.json();
-        const latest = String(release.tag_name || '').replace(/^v/i, '');
-        const currentParts = APP_VERSION.split('.').map(Number);
-        const latestParts = latest.split('.').map(Number);
-        const newer = latestParts.some((part, index) => part > (currentParts[index] || 0) && latestParts.slice(0, index).every((n, i) => n === (currentParts[i] || 0)));
-        state.updateInfo = { status: newer ? 'available' : 'current', latest: release.tag_name || latest, notes: String(release.name || release.body || 'Релиз опубликован. Откройте страницу релиза, чтобы изучить изменения.') .slice(0, 700), url: release.html_url };
-      }
-    } catch (error) {
-      state.updateInfo = { status: 'error', message: error?.message || 'Сетевая ошибка. Попробуйте позже.' };
-    } finally {
-      state.updateChecking = false;
-      render();
-    }
-  }));
-  $('#ai-chat-form')?.addEventListener('submit', event => {
-    event.preventDefault();
-    const input = $('#ai-chat-input');
-    const value = input?.value || '';
-    if (input) input.value = '';
-    sendAiMessage(value);
-  });
+
   document.querySelectorAll('[data-clear-ai-chat]').forEach(button => button.addEventListener('click', () => {
     if (state.aiSending) return;
     state.aiMessages = [];

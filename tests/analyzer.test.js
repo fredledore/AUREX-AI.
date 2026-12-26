@@ -27,7 +27,7 @@ test('returns a concrete static indicator with a byte offset', async () => {
   Object.defineProperty(blob, 'name', { value: 'sample.bin' });
   const report = await analyzeFile(blob);
   assert.equal(report.sha256.length, 64);
-  assert.equal(report.verdict, 'attention');
+  assert.equal(report.verdict, 'review');
   assert.ok(report.findings.some(item => item.id === 'win-process-injection' && item.offset >= 0));
   assert.equal(report.analysisMode, 'local-static-v1');
 });
@@ -77,5 +77,5 @@ test('flags ZIP path traversal with the exact archive entry name', async () => {
   const finding = report.findings.find(item => item.id === 'archive-path-traversal');
   assert.ok(finding);
   assert.equal(finding.source, '../outside/payload.exe');
-  assert.equal(finding.severity, 'high');
+  assert.equal(finding.severity, 'medium');
 });

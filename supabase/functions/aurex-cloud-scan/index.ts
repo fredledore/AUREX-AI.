@@ -10,28 +10,28 @@ const MAX_BYTES = 50 * 1024 * 1024;
 const RULES = [
   {
     id: "powershell-encoded-command",
-    severity: "high",
+    severity: "medium",
     title: "Encoded PowerShell command",
     explanation: "Командная строка PowerShell содержит маркер запуска закодированной команды. Это часто используется для сокрытия сценариев, но требует проверки контекста.",
     pattern: /(?:powershell|pwsh)(?:\.exe)?[^\r\n]{0,180}\s-(?:e|enc|encodedcommand)\b/i
   },
   {
     id: "process-injection-api",
-    severity: "high",
+    severity: "medium",
     title: "Process injection API",
     explanation: "Найдены API, которые могут использоваться для записи в память другого процесса и удалённого запуска потока.",
     pattern: /\b(?:WriteProcessMemory|CreateRemoteThread|NtUnmapViewOfSection|VirtualAllocEx)\b/i
   },
   {
     id: "credential-dumping",
-    severity: "high",
+    severity: "medium",
     title: "Credential dumping indicator",
     explanation: "Найдены строки, связанные с извлечением учётных данных или дампом памяти LSASS.",
     pattern: /\b(?:mimikatz|sekurlsa|lsass\.exe.{0,80}MiniDump|comsvcs\.dll.{0,100}MiniDump)\b/i
   },
   {
     id: "ransomware-shadow-delete",
-    severity: "high",
+    severity: "medium",
     title: "Shadow copy deletion command",
     explanation: "Найдены команды удаления теневых копий или каталогов резервного копирования, что встречается в сценариях ransomware.",
     pattern: /\b(?:vssadmin.{0,100}delete\s+shadows|wbadmin.{0,100}delete\s+catalog|wmic.{0,100}shadowcopy.{0,100}delete)\b/i
@@ -45,14 +45,14 @@ const RULES = [
   },
   {
     id: "dynamic-code-execution",
-    severity: "medium",
+    severity: "low",
     title: "Dynamic code execution",
     explanation: "Найдены вызовы динамического выполнения кода. Они встречаются и в легитимных приложениях, поэтому важен контекст.",
     pattern: /\b(?:eval|new\s+Function)\s*\(/i
   },
   {
     id: "persistence-registry",
-    severity: "medium",
+    severity: "low",
     title: "Autorun persistence indicator",
     explanation: "Найдены команды или ключи реестра, которые могут закреплять программу в автозапуске Windows.",
     pattern: /(?:CurrentVersion\\Run|schtasks(?:\.exe)?[^\r\n]{0,100}\/create|reg(?:\.exe)?\s+add[^\r\n]{0,160}\\Run)/i
@@ -66,14 +66,14 @@ const RULES = [
   },
   {
     id: "macro-auto-execution",
-    severity: "medium",
+    severity: "low",
     title: "Office macro auto-execution marker",
     explanation: "Найдены имена автоматически запускаемых макросов Office. Наличие макроса само по себе не доказывает вредоносность.",
     pattern: /\b(?:AutoOpen|Document_Open|Workbook_Open|Auto_Open)\b/i
   },
   {
     id: "browser-credential-access",
-    severity: "medium",
+    severity: "low",
     title: "Browser credential access indicator",
     explanation: "Найдены строки, связанные с хранилищами браузерных паролей и cookie.",
     pattern: /(?:Login Data|Local State|Cookies\b|Web Data\b).{0,100}(?:decrypt|sqlite|password|cookie)/i

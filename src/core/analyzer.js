@@ -284,12 +284,19 @@ function addFinding(findings, finding) {
 function scanStrings(strings, source, findings) {
   for (const item of strings) {
     for (const rule of SIGNATURE_RULES) {
-      if (rule.patterns.some(pattern => pattern.test(item.text))) {
-        addFinding(findings, {
-          id: rule.id, severity: rule.severity, title: rule.title, explanation: rule.explanation,
-          source, offset: item.offset, evidence: item.text.slice(0, 220), kind: 'string'
-        });
-      }
+      const matchCount = Math.max(0, ...rule.patterns.map(pattern => {
+        const matcher = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : pattern.flags + 'g');
+        let count = 0;
+        while (matcher.exec(item.text)) {
+          count += 1;
+          if (matcher.lastIndex === 0) matcher.lastIndex += 1;
+        }
+        return count;
+      }));
+      for (let match = 0; match < matchCount; match += 1) addFinding(findings, {
+        id: rule.id, severity: rule.severity, title: rule.title, explanation: rule.explanation,
+        source, offset: item.offset, evidence: item.text.slice(0, 220), kind: 'string'
+      });
     }
   }
 }
@@ -391,7 +398,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
       const suspicious = archive.entries.filter(entry => /(^|\/)\.\.(\/|$)/.test(entry.name) || /\.(pdf|jpg|png|txt|docx?)\.(exe|scr|bat|cmd|js|vbs)$/i.test(entry.name) || /\.(exe|dll|scr|bat|cmd|ps1|vbs|js)$/i.test(entry.name));
       for (const entry of suspicious.slice(0, 30)) {
         const pathTraversal = /(^|\/)\.\.(\/|$)/.test(entry.name);
-        addFinding(findings, { id: pathTraversal ? 'archive-path-traversal' : 'archive-executable', severity: pathTraversal ? 'high' : 'low', title: pathTraversal ? 'Путь с выходом за пределы каталога' : 'Исполняемый или сценарный файл внутри архива', explanation: pathTraversal ? 'Имя элемента содержит сегмент ../. При небезопасной распаковке это может привести к записи за пределами целевой папки.' : 'Архив содержит исполняемый или сценарный файл. Его наличие само по себе не доказывает вредоносность.', source: entry.name, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry' });
+        addFinding(findings, { id: pathTraversal ? 'archive-path-traversal' : 'archive-executable', severity: pathTraversal ? 'medium' : 'low', title: pathTraversal ? 'Путь с выходом за пределы каталога' : 'Исполняемый или сценарный файл внутри архива', explanation: pathTraversal ? 'Имя элемента содержит сегмент ../. При небезопасной распаковке это может привести к записи за пределами целевой папки.' : 'Архив содержит исполняемый или сценарный файл. Его наличие само по себе не доказывает вредоносность.', source: entry.name, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry' });
       }
       for (const entry of archive.entries.filter(item => item.encrypted).slice(0, 20)) {
         addFinding(findings, { id: 'zip-encrypted-entry', severity: 'info', title: 'Запись архива зашифрована', explanation: 'Файл нельзя проверить без пароля; результат анализа архива неполный.', source: entry.name, offset: entry.localOffset, evidence: 'ZIP general purpose bit flag: encrypted', kind: 'archive-entry' });

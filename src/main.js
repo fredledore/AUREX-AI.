@@ -234,7 +234,7 @@ async function bootApp() {
 }
 
 function welcomePage() {
-  const content = '<section class="welcome-screen"><div class="welcome-mark">A</div><div class="eyebrow">AUREX AI · FILE SECURITY</div><h1>Безопасность,<br><span>основанная на фактах.</span></h1><p>Проверяйте файлы локально, изучайте технические признаки и получайте понятные объяснения от AI Analyst.</p><div class="welcome-points"><div><span>' + icon('shield', 18) + '</span><b>Локальный анализ</b><small>Исходные файлы остаются на устройстве.</small></div><div><span>' + icon('chart', 18) + '</span><b>Понятные отчёты</b><small>Показываем проверки, находки и ограничения.</small></div><div><span>' + icon('lock', 18) + '</span><b>Контроль данных</b><small>Синхронизация включается только по вашему выбору.</small></div></div><button class="primary-button" data-intro-next>Продолжить <span>' + icon('arrow', 17) + '</span></button><small class="welcome-version">ПЕРВОЕ ЗНАКОМСТВО · 1 / 2</small></section>';
+  const content = '<section class="welcome-screen"><div class="welcome-mark">A</div><div class="eyebrow">AUREX AI · FILE SECURITY</div><h1>Безопасность,<br><span>основанная на фактах.</span></h1><p>Проверяйте файлы локально, изучайте технические признаки и получайте понятные объяснения от AI Analyst.</p><div class="welcome-points"><div><span>' + icon('shield', 18) + '</span><b>Выбор режима проверки</b><small>Локально или через облачный движок AUREX по отдельному согласию.</small></div><div><span>' + icon('chart', 18) + '</span><b>Понятные отчёты</b><small>Показываем проверки, находки и ограничения.</small></div><div><span>' + icon('lock', 18) + '</span><b>Контроль данных</b><small>Синхронизация включается только по вашему выбору.</small></div></div><button class="primary-button" data-intro-next>Продолжить <span>' + icon('arrow', 17) + '</span></button><small class="welcome-version">ПЕРВОЕ ЗНАКОМСТВО · 1 / 2</small></section>';
   return shell(content, 'Добро пожаловать', 'Знакомство с AUREX AI', true);
 }
 
@@ -890,14 +890,14 @@ async function startScan() {
       updateProgress(state.progress);
       try {
         const report = await analyzeFile(file, info => {
-          state.progress.percent = Math.min(78, ((index / files.length) * 78) + (info.progress / files.length) * 0.78);
+          state.progress.percent = ((index + (info.progress / 100) * (state.settings.cloudScanEnabled === true ? 0.78 : 1)) / files.length) * 100;
           state.progress.detail = info.detail;
           updateProgress(state.progress);
         });
         if (state.settings.cloudScanEnabled === true) {
           try {
             const cloud = await scanFileInCloud(file, report, info => {
-              state.progress.percent = 78 + (info.progress / 100) * 20;
+              state.progress.percent = ((index + 0.78 + (info.progress / 100) * 0.2) / files.length) * 100;
               state.progress.detail = info.detail;
               updateProgress(state.progress);
             });

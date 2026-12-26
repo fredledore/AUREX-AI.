@@ -5,9 +5,9 @@ const MAX_ARCHIVE_ENTRIES = 5000;
 const MAX_STRING_SCAN_BYTES = 8 * 1024 * 1024;
 
 const SIGNATURE_RULES = [
-  { id: 'win-process-injection', severity: 'high', title: 'Возможность внедрения в процесс Windows', patterns: [/VirtualAllocEx/i, /WriteProcessMemory/i, /CreateRemoteThread/i], explanation: 'Эти API могут использоваться для внедрения кода в другой процесс. Сами по себе они встречаются и в легитимных отладчиках, установщиках и защитном ПО.' },
-  { id: 'encoded-powershell', severity: 'high', title: 'Команда PowerShell с кодированием', patterns: [/powershell(?:\.exe)?\s+-[^\r\n]{0,40}(?:enc|encodedcommand)\b/i], explanation: 'Кодированная команда затрудняет просмотр сценария. Для вывода о вредоносности нужен анализ декодированного содержимого и контекста запуска.' },
-  { id: 'credential-access', severity: 'high', title: 'Строки, связанные с доступом к учётным данным', patterns: [/Login Data/i, /Local State/i, /passwords?\.txt/i, /credential[s]?/i], explanation: 'Строки могут указывать на работу с хранилищами учётных данных, но могут также быть частью легитимной функции импорта или резервного копирования.' },
+  { id: 'win-process-injection', severity: 'medium', title: 'Возможность внедрения в процесс Windows', patterns: [/VirtualAllocEx/i, /WriteProcessMemory/i, /CreateRemoteThread/i], explanation: 'Эти API могут использоваться для внедрения кода в другой процесс. Сами по себе они встречаются и в легитимных отладчиках, установщиках и защитном ПО.' },
+  { id: 'encoded-powershell', severity: 'medium', title: 'Команда PowerShell с кодированием', patterns: [/powershell(?:\.exe)?\s+-[^\r\n]{0,40}(?:enc|encodedcommand)\b/i], explanation: 'Кодированная команда затрудняет просмотр сценария. Для вывода о вредоносности нужен анализ декодированного содержимого и контекста запуска.' },
+  { id: 'credential-access', severity: 'low', title: 'Строки, связанные с доступом к учётным данным', patterns: [/Login Data/i, /Local State/i, /passwords?\.txt/i, /credential[s]?/i], explanation: 'Строки могут указывать на работу с хранилищами учётных данных, но могут также быть частью легитимной функции импорта или резервного копирования.' },
   { id: 'dynamic-code', severity: 'medium', title: 'Динамическая загрузка или выполнение кода', patterns: [/DexClassLoader/i, /PathClassLoader/i, /System\.loadLibrary/i, /Runtime\.getRuntime\(\)\.exec/i, /ProcessBuilder/i], explanation: 'Динамическая загрузка и запуск процессов требуют внимания: важно проверить источник загружаемого кода и вызывающий метод.' },
   { id: 'accessibility-service', severity: 'medium', title: 'Использование Android Accessibility Service', patterns: [/BIND_ACCESSIBILITY_SERVICE/i, /AccessibilityService/i], explanation: 'Службы специальных возможностей могут законно помогать пользователям, но при злоупотреблении способны наблюдать за действиями и взаимодействовать с интерфейсом.' },
   { id: 'overlay-permission', severity: 'medium', title: 'Разрешение отображения поверх других окон', patterns: [/SYSTEM_ALERT_WINDOW/i, /TYPE_APPLICATION_OVERLAY/i], explanation: 'Оверлеи применяются в чат-пузырях и вспомогательных интерфейсах, но могут использоваться для фишинговых окон.' },
@@ -18,9 +18,9 @@ const SIGNATURE_RULES = [
 ];
 
 const APK_PERMISSION_RULES = [
-  { token: 'android.permission.READ_SMS', severity: 'high', title: 'Чтение SMS' },
-  { token: 'android.permission.RECEIVE_SMS', severity: 'high', title: 'Получение SMS' },
-  { token: 'android.permission.SEND_SMS', severity: 'high', title: 'Отправка SMS' },
+  { token: 'android.permission.READ_SMS', severity: 'medium', title: 'Чтение SMS' },
+  { token: 'android.permission.RECEIVE_SMS', severity: 'medium', title: 'Получение SMS' },
+  { token: 'android.permission.SEND_SMS', severity: 'medium', title: 'Отправка SMS' },
   { token: 'android.permission.READ_CALL_LOG', severity: 'medium', title: 'Чтение журнала звонков' },
   { token: 'android.permission.READ_CONTACTS', severity: 'medium', title: 'Чтение контактов' },
   { token: 'android.permission.RECORD_AUDIO', severity: 'medium', title: 'Доступ к микрофону' },
@@ -226,7 +226,7 @@ async function scanNestedArchive(blob, archive, prefix, depth, budget, findings)
     const source = prefix ? prefix + '!' + entry.name : entry.name;
     const traversal = /(^|\/)\.\.(\/|$)/.test(entry.name);
     if (traversal) {
-      addFinding(findings, { id: 'archive-path-traversal', severity: 'high', title: 'Путь с выходом за пределы каталога', explanation: 'Имя элемента содержит сегмент ../. При небезопасной распаковке это может привести к записи за пределами целевой папки.', source, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry' });
+      addFinding(findings, { id: 'archive-path-traversal', severity: 'medium', title: 'Путь с выходом за пределы каталога', explanation: 'Имя элемента содержит сегмент ../. При небезопасной распаковке это может привести к записи за пределами целевой папки.', source, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry' });
     }
     if (entry.encrypted) {
       addFinding(findings, { id: 'zip-encrypted-entry', severity: 'info', title: 'Запись архива зашифрована', explanation: 'Элемент нельзя проверить без пароля; результат анализа неполный.', source, offset: entry.localOffset, evidence: 'Зашифрованная ZIP-запись', kind: 'archive-entry' });
@@ -267,8 +267,18 @@ async function scanNestedArchive(blob, archive, prefix, depth, budget, findings)
 }
 
 function addFinding(findings, finding) {
-  const key = finding.id + ':' + finding.offset + ':' + finding.source;
-  if (!findings.some(item => item.key === key)) findings.push({ ...finding, key });
+  // One card per indicator and analysis kind. Repeated string hits are aggregated,
+  // rather than flooding the report with near-identical rows.
+  const key = finding.id + ':' + (finding.kind || 'general');
+  const existing = findings.find(item => item.key === key);
+  if (existing) {
+    existing.occurrences = (existing.occurrences || 1) + 1;
+    if (finding.source && !(existing.sources || []).includes(finding.source)) {
+      existing.sources = [...(existing.sources || [existing.source]), finding.source].slice(0, 5);
+    }
+    return;
+  }
+  findings.push({ ...finding, key, occurrences: 1, sources: finding.source ? [finding.source] : [] });
 }
 
 function scanStrings(strings, source, findings) {
@@ -336,7 +346,7 @@ function inspectPdf(bytes, findings) {
   const rules = [
     { pattern: /\/JavaScript\b|\/JS\b/, id: 'pdf-javascript', title: 'JavaScript внутри PDF', severity: 'medium', explanation: 'PDF может содержать встроенный JavaScript. Это используется в интерактивных документах, но также встречается в эксплойтах.' },
     { pattern: /\/OpenAction\b|\/AA\b/, id: 'pdf-auto-action', title: 'Автоматическое действие PDF', severity: 'medium', explanation: 'Документ содержит маркеры автоматического или дополнительного действия. Требуется проверка связанного объекта и сценария.' },
-    { pattern: /\/Launch\b/, id: 'pdf-launch', title: 'Действие Launch в PDF', severity: 'high', explanation: 'Launch может инициировать открытие внешнего приложения или файла. Нужен анализ конкретного объекта PDF.' },
+    { pattern: /\/Launch\b/, id: 'pdf-launch', title: 'Действие Launch в PDF', severity: 'medium', explanation: 'Launch может инициировать открытие внешнего приложения или файла. Нужен анализ конкретного объекта PDF.' },
     { pattern: /\/EmbeddedFile\b|\/Filespec\b/, id: 'pdf-embedded', title: 'Встроенное вложение в PDF', severity: 'low', explanation: 'PDF содержит ссылку на встроенный файл. Само наличие вложения не означает угрозу.' }
   ];
   for (const item of strings) for (const rule of rules) if (rule.pattern.test(item.text)) {
@@ -421,6 +431,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
   const score = Math.min(100, severityScore(findings));
   const high = findings.filter(item => item.severity === 'high').length;
   const medium = findings.filter(item => item.severity === 'medium').length;
+  // Red/high is intentionally reserved for a future confirmed signature or trusted reputation verdict.
   const verdict = high ? 'attention' : medium ? 'review' : 'no-obvious';
   const limitations = [];
   if (file.size > MAX_STRING_SCAN_BYTES) limitations.push('Строковые индикаторы проверялись только в первых ' + (MAX_STRING_SCAN_BYTES / 1024 / 1024) + ' МБ файла.');
@@ -433,6 +444,7 @@ export async function analyzeFile(file, onProgress = () => {}) {
   if (type.id === 'pe' && pe?.valid) limitations.push('PE-анализ пока ограничен заголовками, секциями и первичным списком импортов в доступной области первых 8 МБ; дизассемблирование не выполняется.');
   if (archive?.apkLike) limitations.push('DEX-код пока не декомпилируется; проверены структура контейнера, строки и доступные признаки манифеста.');
   if (type.id === 'pdf') limitations.push('PDF-проверка основана на сигнатурах объектов и строках, без полного разбора графа объектов и JavaScript.');
+  limitations.push('Эвристические совпадения не считаются подтверждённым заражением. Красный/высокий уровень зарезервирован для подтверждённой сигнатуры или надёжной репутационной базы; такие источники пока не подключены.');
   limitations.push('Не выполнялись запуск файла, сверка с коммерческими антивирусными базами и поведенческая песочница; отдельный облачный этап AUREX выполняется только при его включении.');
   onProgress({ stage: 'complete', progress: 100, detail: 'Локальный анализ завершён' });
 

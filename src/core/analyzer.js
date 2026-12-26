@@ -224,7 +224,7 @@ async function scanNestedArchive(blob, archive, prefix, depth, budget, findings)
     if (budget.entries >= 5000) { budget.limited = true; return; }
     budget.entries += 1;
     const source = prefix ? prefix + '!' + entry.name : entry.name;
-    const traversal = /(^|\\/)\\.\\.(\\/|$)/.test(entry.name);
+    const traversal = /(^|\/)\.\.(\/|$)/.test(entry.name);
     if (traversal) {
       addFinding(findings, { id: 'archive-path-traversal', severity: 'high', title: 'Путь с выходом за пределы каталога', explanation: 'Имя элемента содержит сегмент ../. При небезопасной распаковке это может привести к записи за пределами целевой папки.', source, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry' });
     }
@@ -260,7 +260,7 @@ async function scanNestedArchive(blob, archive, prefix, depth, budget, findings)
     if (memberType.id === 'office-macro') {
       addFinding(findings, { id: 'office-macro-extension', severity: 'medium', title: 'Формат Office с поддержкой макросов', explanation: 'Элемент использует формат Office с поддержкой макросов; проверка VBA-кода требует отдельного парсера.', source, offset: entry.localOffset, evidence: entry.name, kind: 'structure' });
     }
-    if (/\\.(exe|dll|scr|bat|cmd|ps1|vbs|js|jar|apk|dex)$/i.test(entry.name)) {
+    if (/\.(exe|dll|scr|bat|cmd|ps1|vbs|js|jar|apk|dex)$/i.test(entry.name)) {
       addFinding(findings, { id: 'archive-executable', severity: 'low', title: 'Исполняемый или сценарный файл внутри архива', explanation: 'Архив содержит исполняемый или сценарный файл. Его наличие само по себе не доказывает вредоносность.', source, offset: entry.localOffset, evidence: entry.name, kind: 'archive-entry' });
     }
   }

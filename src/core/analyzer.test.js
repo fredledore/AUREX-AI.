@@ -99,3 +99,20 @@ test('scans files nested inside ZIP containers', async () => {
   assert.ok(detection, 'expected encoded PowerShell indicator inside nested ZIP');
   assert.equal(detection.source, 'bundle.zip!payload.dat');
 });
+
+
+test('keeps heuristic PowerShell indicators below high severity and aggregates repeats', async () => {
+  const repeated = [
+    'powershell.exe -EncodedCommand SQBFAFgA',
+    'powershell.exe -EncodedCommand SQBFAFgA',
+    'powershell.exe -EncodedCommand SQBFAFgA'
+  ].join('\\n');
+  const file = new Blob([repeated], { type: 'text/plain' });
+  Object.defineProperty(file, 'name', { value: 'sample.txt' });
+  const report = await analyzeFile(file);
+  const hits = report.findings.filter(item => item.id === 'encoded-powershell');
+  assert.equal(hits.length, 1, 'repeated matches should be grouped into one report row');
+  assert.equal(hits[0].severity, 'medium', 'a heuristic string alone must not be red/high');
+  assert.equal(hits[0].occurrences, 3, 'the report should retain the number of repeated matches');
+  assert.notEqual(report.verdict, 'attention');
+});

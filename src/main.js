@@ -198,6 +198,7 @@ function handleAuthSession(session) {
   } else {
     state.user = null;
     state.authMode = 'guest';
+    if (state.settings.cloudScanEnabled === true) { state.settings.cloudScanEnabled = false; persistSettings(); }
     if (hasLegalConsent() && localStorage.getItem(GUEST_MODE_KEY) !== 'true') state.page = 'auth';
   }
   render();
@@ -673,7 +674,7 @@ function settingsPage() {
   const accountLabel = state.user ? (state.user.email || 'Google аккаунт') : 'Гостевой режим';
   const content = '<section class="page-intro compact-intro"><div class="eyebrow">PREFERENCES & ACCOUNT</div><h1>Настройки</h1><p>Управление аккаунтом, данными, синхронизацией и приватностью.</p></section>' +
     '<section class="settings-account"><div><small>ТЕКУЩИЙ ПРОФИЛЬ</small><b>' + escapeHtml(accountLabel) + '</b><span>' + (state.user ? 'Аккаунт подключён' : 'Данные хранятся локально') + '</span></div>' + (state.user ? '<button class="text-button" data-sign-out>Выйти</button>' : '<button class="text-button" data-page="auth">Войти</button>') + '</section>' +
-    '<section class="settings-group"><div class="settings-group-title">ДАННЫЕ И ПРИВАТНОСТЬ</div><div class="settings-list">' + rows.map(row => '<label class="setting-row"><span><b>' + row[1] + '</b><small>' + row[2] + '</small></span><input type="checkbox" data-setting="' + row[0] + '" ' + ((row[0] === 'syncEnabled' || row[0] === 'cloudScanEnabled') ? state.settings[row[0]] === true : state.settings[row[0]] !== false) + (row[0] === 'cloudScanEnabled' && (!state.user || state.settings.cloudScanConsent !== true) ? ' disabled' : '') + '><i></i></label>').join('') + '</div></section>' +
+    '<section class="settings-group"><div class="settings-group-title">ДАННЫЕ И ПРИВАТНОСТЬ</div><div class="settings-list">' + rows.map(row => '<label class="setting-row"><span><b>' + row[1] + '</b><small>' + row[2] + '</small></span><input type="checkbox" data-setting="' + row[0] + '" ' + (((row[0] === 'syncEnabled' || row[0] === 'cloudScanEnabled') ? state.settings[row[0]] === true : state.settings[row[0]] !== false) ? 'checked' : '') + (row[0] === 'cloudScanEnabled' && (!state.user || state.settings.cloudScanConsent !== true) ? ' disabled' : '') + '><i></i></label>').join('') + '</div></section>' +
     '<section class="sync-status-card"><div><small>ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ</small><b>' + syncLabel + '</b><span>' + (state.user ? 'Данные аккаунта защищены правилами доступа пользователя.' : 'Войдите через Google и включите синхронизацию, чтобы использовать её.') + '</span></div><button class="secondary-button compact" data-sync-now ' + (!state.user || state.settings.syncEnabled !== true ? 'disabled' : '') + '>Синхронизировать</button></section>' +
     '<section class="settings-group"><div class="settings-group-title">УПРАВЛЕНИЕ ДАННЫМИ</div><div class="settings-action-list"><button data-export-data><span>' + icon('file', 18) + '</span><span><b>Экспортировать данные</b><small>Скачать локальные отчёты и настройки в JSON</small></span>' + icon('arrow', 16) + '</button><button data-clear-history><span>' + icon('trash', 18) + '</span><span><b>Очистить историю проверок</b><small>Удалить сохранённые локальные отчёты</small></span>' + icon('arrow', 16) + '</button>' + (state.user ? '<button data-delete-cloud><span>' + icon('lock', 18) + '</span><span><b>Удалить облачные данные</b><small>Удалить синхронизированную запись аккаунта</small></span>' + icon('arrow', 16) + '</button>' : '') + '</div></section>' +
     '<section class="settings-group"><div class="settings-group-title">ЮРИДИЧЕСКАЯ ИНФОРМАЦИЯ</div><div class="settings-action-list">' + Object.entries(LEGAL_DOCUMENTS).map(([key, doc]) => '<button data-legal-doc="' + key + '"><span>' + icon('file', 18) + '</span><span><b>' + escapeHtml(doc.title) + '</b><small>' + escapeHtml(doc.subtitle) + '</small></span>' + icon('arrow', 16) + '</button>').join('') + '</div></section>' +
@@ -818,12 +819,12 @@ async function scanFileInCloud(file, report, onProgress = () => {}) {
   let uploaded = false;
   try {
     onProgress({ stage: 'cloud-upload', progress: 5, detail: 'Защищённая загрузка в AUREX Cloud' });
+    uploaded = true;
     await uploadCloudFile(file, path, percent => onProgress({
       stage: 'cloud-upload',
       progress: 5 + percent * 0.55,
       detail: 'Передача файла на сервер AUREX: ' + percent + '%'
     }));
-    uploaded = true;
     onProgress({ stage: 'cloud-engine', progress: 65, detail: 'Серверный движок AUREX проверяет содержимое' });
     const { data, error } = await supabase.functions.invoke('aurex-cloud-scan', {
       body: { path, sha256: report.sha256, size: file.size, name: file.name }
@@ -988,6 +989,7 @@ function bindEvents() {
     localStorage.setItem(GUEST_MODE_KEY, 'true');
     state.authMode = 'guest';
     state.user = null;
+    if (state.settings.cloudScanEnabled === true) { state.settings.cloudScanEnabled = false; persistSettings(); }
     go('home');
   }));
   document.querySelectorAll('[data-sign-out]').forEach(button => button.addEventListener('click', async () => {
@@ -997,6 +999,7 @@ function bindEvents() {
     localStorage.setItem(GUEST_MODE_KEY, 'true');
     state.user = null;
     state.authMode = 'guest';
+    if (state.settings.cloudScanEnabled === true) { state.settings.cloudScanEnabled = false; persistSettings(); }
     go('home');
   }));
   document.querySelectorAll('[data-sync-now]').forEach(button => button.addEventListener('click', () => syncCloudData(true)));

@@ -106,7 +106,7 @@ test('keeps heuristic PowerShell indicators below high severity and aggregates r
     'powershell.exe -EncodedCommand SQBFAFgA',
     'powershell.exe -EncodedCommand SQBFAFgA',
     'powershell.exe -EncodedCommand SQBFAFgA'
-  ].join('\\n');
+  ].join('\n');
   const file = new Blob([repeated], { type: 'text/plain' });
   Object.defineProperty(file, 'name', { value: 'sample.txt' });
   const report = await analyzeFile(file);

@@ -99,7 +99,7 @@ Deno.serve(async (request) => {
   if (request.method !== "POST") return json({ status: "error", message: "Method not allowed" }, 405);
 
   const baseUrl = (Deno.env.get("SUPABASE_URL") || "").replace(/\/+$/, "");
-  const apiKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
+  const apiKey = request.headers.get("apikey") || Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
   const authorization = request.headers.get("Authorization") || "";
   if (!baseUrl || !apiKey || !authorization.startsWith("Bearer ")) {
     return json({ status: "error", message: "Cloud scanner is not configured" }, 500);
@@ -141,7 +141,6 @@ Deno.serve(async (request) => {
     const decoder = new TextDecoder("windows-1252");
     let carry = "";
     let scannedBytes = 0;
-    let firstBytes = new Uint8Array(0);
     const findings = [];
     const matched = new Set();
 
@@ -153,14 +152,7 @@ Deno.serve(async (request) => {
         await reader.cancel("Cloud scan size guard");
         throw new Error("Uploaded object size does not match the scan request");
       }
-      if (firstBytes.length < 16) {
-        const joined = new Uint8Array(firstBytes.length + part.value.length);
-        joined.set(firstBytes);
-        joined.set(part.value.subarray(0, 16 - firstBytes.length), firstBytes.length);
-        firstBytes = joined;
-      }
-
-      const decoded = decoder.decode(part.value, { stream: true });
+      const decoded = decoder.decode(part.value, { stream: true }).replace(/\u0000/g, "");
       const text = carry + decoded;
       for (const rule of RULES) {
         if (findings.length >= 100 || matched.has(rule.id)) continue;

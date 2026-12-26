@@ -495,7 +495,7 @@ function reportPage() {
     '</section>' +
     reportChecks(report) + cloudScanSection(report) +
     '<section class="report-section report-findings-section"><div class="report-section-title"><div><small>РЕЗУЛЬТАТЫ СКАНИРОВАНИЯ</small><h2>Обнаруженные признаки</h2><p>Нажмите на пункт, чтобы увидеть доказательство, смещение и объяснение.</p></div><span class="count-badge">' + findings.length + '</span></div>' +
-    (findings.length ? '<div class="report-finding-list">' + findings.map((item, index) => '<button class="report-finding-card" data-finding="' + index + '"><span class="severity-icon ' + item.severity + '">' + findingIcon(item.severity) + '</span><span class="report-finding-content"><span class="report-finding-heading"><b>' + escapeHtml(item.title) + '</b><em class="finding-level ' + item.severity + '">' + (item.severity === 'high' ? 'Высокий' : item.severity === 'medium' ? 'Средний' : item.severity === 'low' ? 'Низкий' : 'Информация') + '</em></span><span class="report-finding-explanation">' + escapeHtml(item.explanation || 'Требуется ручная проверка контекста.') + '</span><small>' + escapeHtml(item.source || report.name) + (Number.isFinite(item.offset) ? ' · смещение 0x' + item.offset.toString(16).toUpperCase() : '') + '</small></span>' + icon('arrow', 17) + '</button>').join('') + '</div>' : '<div class="report-no-findings"><span>' + icon('check', 20) + '</span><b>' + (report.cloudScan?.status === 'completed' ? 'Локальные и облачные правила AUREX не нашли активных индикаторов' : 'Активные локальные правила ничего не обнаружили') + '</b><p>' + (report.cloudScan?.status === 'completed' ? 'Проверенные эвристики не обнаружили совпадений. Не исключает неизвестные угрозы; облачный этап использует один собственный движок, а не независимый multi-engine.' : 'Это означает только отсутствие совпадений в выполненных локальных проверках. Не исключает неизвестные угрозы или скрытый код.') + '</p></div>') +
+    (findings.length ? '<div class="report-finding-list">' + findings.map((item, index) => '<button class="report-finding-card" data-finding="' + index + '"><span class="severity-icon ' + item.severity + '">' + findingIcon(item.severity) + '</span><span class="report-finding-content"><span class="report-finding-heading"><b>' + escapeHtml(item.title) + '</b><em class="finding-level ' + item.severity + '">' + (item.severity === 'high' ? 'Высокий' : item.severity === 'medium' ? 'Средний' : item.severity === 'low' ? 'Низкий' : 'Информация') + '</em></span><span class="report-finding-explanation">' + escapeHtml(item.explanation || 'Требуется ручная проверка контекста.') + '</span><small>' + escapeHtml(item.source || report.name) + ((item.occurrences || 1) > 1 ? ' · совпадений: ' + item.occurrences : '') + ((item.sources || []).length > 1 ? ' · ещё мест: ' + (item.sources.length - 1) : '') + (Number.isFinite(item.offset) ? ' · смещение 0x' + item.offset.toString(16).toUpperCase() : '') + '</small></span>' + icon('arrow', 17) + '</button>').join('') + '</div>' : '<div class="report-no-findings"><span>' + icon('check', 20) + '</span><b>' + (report.cloudScan?.status === 'completed' ? 'Локальные и облачные правила AUREX не нашли активных индикаторов' : 'Активные локальные правила ничего не обнаружили') + '</b><p>' + (report.cloudScan?.status === 'completed' ? 'Проверенные эвристики не обнаружили совпадений. Не исключает неизвестные угрозы; облачный этап использует один собственный движок, а не независимый multi-engine.' : 'Это означает только отсутствие совпадений в выполненных локальных проверках. Не исключает неизвестные угрозы или скрытый код.') + '</p></div>') +
     '</section>' +
     archiveSection(report) + peSection(report) +
     '<section class="report-section report-limitations"><div class="report-section-title"><div><small>ПРОЗРАЧНОСТЬ РЕЗУЛЬТАТА</small><h2>Ограничения проверки</h2></div></div><ul>' + (report.limitations || []).map(text => '<li>' + escapeHtml(text) + '</li>').join('') + '</ul></section>' +
@@ -521,7 +521,7 @@ function findingPage() {
   const finding = report?.findings?.[state.activeFindingIndex];
   if (!finding) return reportPage();
   const content = '<div class="finding-detail-head"><span class="severity-icon large ' + finding.severity + '">' + findingIcon(finding.severity) + '</span><div><small>ТЕХНИЧЕСКОЕ ОБНАРУЖЕНИЕ</small><h1>' + escapeHtml(finding.title) + '</h1><span class="status-pill ' + (finding.severity === 'high' ? 'danger' : finding.severity === 'medium' ? 'warning' : 'neutral') + '">' + (finding.severity === 'high' ? 'Высокий уровень' : finding.severity === 'medium' ? 'Средний уровень' : finding.severity === 'low' ? 'Низкий уровень' : 'Информация') + '</span></div></div>' +
-    '<section class="detail-block"><small>ОБЪЕКТ / ИСТОЧНИК</small><b>' + escapeHtml(finding.source || report.name) + '</b></section>' +
+    '<section class="detail-block"><small>ОБЪЕКТ / ИСТОЧНИК</small><b>' + escapeHtml(finding.source || report.name) + '</b>' + ((finding.sources || []).length > 1 ? '<p>' + escapeHtml(finding.sources.slice(1).join(' · ')) + '</p>' : '') + ((finding.occurrences || 1) > 1 ? '<p>Повторений индикатора: ' + finding.occurrences + '</p>' : '') + '</section>' +
     '<section class="detail-block"><small>ПОЧЕМУ ЭТО ОБНАРУЖЕНО</small><p>' + escapeHtml(finding.explanation) + '</p></section>' +
     '<section class="detail-block"><small>ДОКАЗАТЕЛЬСТВО</small><pre class="evidence-code">' + escapeHtml(finding.evidence || 'Структурный индикатор') + '</pre><div class="offset-row"><span>Смещение</span><b>' + (Number.isFinite(finding.offset) ? '0x' + finding.offset.toString(16).toUpperCase() + ' (' + finding.offset + ')' : '—') + '</b><button class="text-button" data-copy="' + (finding.offset || 0) + '">Копировать</button></div></section>' +
     '<section class="detail-block"><small>КОНТЕКСТ И ОГРАНИЧЕНИЯ</small><p>Этот признак не является самостоятельным доказательством заражения. Он показывает конкретную строку или структуру файла, которую нужно сопоставить с поведением программы, источником и остальным кодом.</p></section>' +
@@ -850,10 +850,20 @@ function applyCloudFindings(report, cloud) {
     report.limitations.push(cloud.reason || cloud.message || 'Облачная проверка AUREX не была выполнена.');
     return;
   }
-  const existing = new Set(report.findings.map(item => item.id + ':' + (item.evidence || '')));
+  const aliases = {
+    'powershell-encoded-command': 'encoded-powershell',
+    'process-injection-api': 'win-process-injection',
+    'credential-dumping': 'credential-access'
+  };
   for (const item of cloud.findings || []) {
-    const key = 'cloud-' + item.id + ':' + (item.evidence || '');
-    if (existing.has(key)) continue;
+    const localId = aliases[item.id] || item.id;
+    const duplicate = report.findings.some(existing =>
+      existing.id === localId ||
+      (existing.evidence && item.evidence && (
+        existing.evidence.includes(item.evidence) || item.evidence.includes(existing.evidence)
+      ))
+    );
+    if (duplicate) continue;
     report.findings.push({
       ...item,
       id: 'cloud-' + item.id,
@@ -861,7 +871,6 @@ function applyCloudFindings(report, cloud) {
       engine: 'AUREX Cloud Rules',
       kind: item.kind || 'cloud-static'
     });
-    existing.add(key);
   }
   const rank = { high: 0, medium: 1, low: 2, info: 3 };
   report.findings.sort((a, b) => (rank[a.severity] ?? 4) - (rank[b.severity] ?? 4));

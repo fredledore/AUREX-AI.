@@ -600,3 +600,34 @@ button:active:not(:disabled){transform:scale(.985)}
   button,.queue-row,.recent-card,.vault-card{transition:none!important}
 }
 @media(max-width:390px){.quick-action-grid button span{font-size:8px}.score-card{padding:12px}.score-ring{width:66px;height:66px}}
+
+
+/* AUREX Security Pulse — compact animated home header */
+.security-pulse{position:relative;display:flex;align-items:center;gap:14px;min-height:91px;margin:2px 0 19px;padding:13px 14px;overflow:hidden;border:1px solid rgba(173,187,207,.18);border-radius:16px;background:linear-gradient(112deg,#171b22 0%,#111419 55%,#15191f 100%);box-shadow:0 12px 30px rgba(0,0,0,.18)}
+.security-pulse:after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,rgba(190,205,225,.045) 50%,transparent 65%);transform:translateX(-100%);animation:pulseSheen 5.5s ease-in-out infinite;pointer-events:none}
+.pulse-visual{position:relative;width:58px;height:58px;display:grid;place-items:center;flex:none;border-radius:50%;background:radial-gradient(circle,rgba(173,190,214,.12),rgba(22,27,35,.1) 62%,transparent 70%)}
+.pulse-core{position:relative;z-index:2;width:37px;height:37px;display:grid;place-items:center;border:1px solid rgba(190,204,224,.28);border-radius:12px;background:#1b2028;color:#c5d0df;box-shadow:0 0 18px rgba(174,193,220,.1)}
+.pulse-orbit{position:absolute;border:1px solid rgba(183,198,219,.2);border-radius:50%;inset:3px}
+.pulse-orbit-one{animation:pulseOrbit 7s linear infinite}
+.pulse-orbit-two{inset:9px;border-style:dashed;opacity:.5;animation:pulseOrbit 11s linear infinite reverse}
+.pulse-sweep{position:absolute;z-index:3;left:5px;right:5px;top:7px;height:1px;background:linear-gradient(90deg,transparent,#d8e2f0,transparent);box-shadow:0 0 8px rgba(209,222,241,.7);animation:pulseScan 2.8s ease-in-out infinite}
+.pulse-content{display:flex;flex:1;min-width:0;flex-direction:column;gap:5px}
+.pulse-content>small{font-size:8px;letter-spacing:1.55px;color:#aab7c8;font-weight:760}
+.pulse-content>b{font-size:12px;line-height:1.35;color:#e3e7ed;font-weight:680}
+.pulse-content>span{font-size:9px;color:#8993a2;line-height:1.4}
+.pulse-status{display:flex;align-items:center;gap:5px;align-self:flex-start;margin-top:3px;color:#aeb8c6;font-size:7px;letter-spacing:1px;font-weight:800}
+.pulse-status i{width:6px;height:6px;border-radius:50%;background:#a9b8c8;box-shadow:0 0 9px rgba(183,204,230,.65);animation:pulseBlink 2s ease-in-out infinite}
+.report-method-details{margin-top:12px;padding:11px 12px;border:1px solid var(--line-soft);border-radius:11px;background:rgba(255,255,255,.015)}
+.report-method-details>summary{cursor:pointer;list-style:none;color:#aab4c2;font-size:10px;font-weight:650}
+.report-method-details>summary::-webkit-details-marker{display:none}
+.report-method-details>summary:after{content:"+";float:right;color:#9aa6b6;font-size:14px;line-height:10px}
+.report-method-details[open]>summary:after{content:"−"}
+.report-method-details>.report-check-list{margin-top:10px}
+.report-method-details>p,.report-method-details li{font-size:9px;line-height:1.6;color:var(--muted)}
+.app-version-value{font-size:10px;color:#c3ccd9;font-weight:650;text-align:right;overflow-wrap:anywhere}
+.quick-action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@keyframes pulseOrbit{to{transform:rotate(360deg)}}
+@keyframes pulseScan{0%,100%{transform:translateY(0);opacity:0}20%,75%{opacity:.9}80%{transform:translateY(43px);opacity:0}}
+@keyframes pulseBlink{0%,100%{opacity:.5}50%{opacity:1}}
+@keyframes pulseSheen{0%,65%,100%{transform:translateX(-110%)}82%{transform:translateX(110%)}}
+@media(prefers-reduced-motion:reduce){.security-pulse:after,.pulse-orbit,.pulse-sweep,.pulse-status i{animation:none!important}}

@@ -14,6 +14,9 @@ const SYNC_TABLE = 'aurex_user_data';
 
 const MAX_FILES = 20;
 const MAX_FILE_SIZE = 500 * 1024 * 1024;
+const MAX_CLOUD_FILE_SIZE = 50 * 1024 * 1024;
+const CLOUD_BUCKET = 'aurex-cloud-quarantine';
+const CLOUD_TUS_ENDPOINT = 'https://fslmcxlsfmqbdpprryob.storage.supabase.co/storage/v1/upload/resumable';
 const APP_VERSION = '0.2.0';
 
 function hasLegalConsent() {
@@ -51,6 +54,7 @@ const state = {
   consentTerms: false,
   consentPrivacy: false,
   consentPersonalData: false,
+  consentCloudScan: false,
   updateInfo: null,
   updateChecking: false
 };
@@ -238,7 +242,7 @@ function legalPage() {
   const checked = state.consentTerms && state.consentPrivacy && state.consentPersonalData;
   const content = '<section class="page-intro compact-intro"><div class="eyebrow">ПЕРЕД НАЧАЛОМ РАБОТЫ</div><h1>Условия и данные</h1><p>Ознакомьтесь с документами и подтвердите согласие. Вы сможете открыть их позднее в настройках.</p></section>' +
     '<div class="legal-doc-links"><button data-legal-doc="agreement"><span>' + icon('file', 18) + '</span><b>Пользовательское соглашение</b>' + icon('arrow', 16) + '</button><button data-legal-doc="privacy"><span>' + icon('lock', 18) + '</span><b>Политика конфиденциальности</b>' + icon('arrow', 16) + '</button><button data-legal-doc="consent"><span>' + icon('shield', 18) + '</span><b>Согласие на обработку данных</b>' + icon('arrow', 16) + '</button><button data-legal-doc="offer"><span>' + icon('file', 18) + '</span><b>Публичная оферта</b>' + icon('arrow', 16) + '</button></div>' +
-    '<section class="consent-panel"><label class="consent-check"><input id="consent-terms" type="checkbox" data-consent="terms" ' + (state.consentTerms ? 'checked' : '') + '><span><b>Принимаю пользовательское соглашение</b><small>Подтверждаю, что ознакомился с условиями использования AUREX AI.</small></span></label><label class="consent-check"><input id="consent-privacy" type="checkbox" data-consent="privacy" ' + (state.consentPrivacy ? 'checked' : '') + '><span><b>Ознакомлен с политикой конфиденциальности</b><small>Понимаю, какие данные обрабатываются, где они хранятся и какие внешние сервисы участвуют в работе.</small></span></label><label class="consent-check"><input id="consent-personal-data" type="checkbox" data-consent="personalData" ' + (state.consentPersonalData ? 'checked' : '') + '><span><b>Даю согласие на обработку персональных данных</b><small>Отдельно ознакомился с целями, составом данных и условиями обработки, изложенными в документе согласия.</small></span></label><button class="primary-button" data-legal-accept ' + (!checked ? 'disabled' : '') + '>Принять и продолжить <span>' + icon('arrow', 17) + '</span></button></section>' +
+    '<section class="consent-panel"><label class="consent-check"><input id="consent-terms" type="checkbox" data-consent="terms" ' + (state.consentTerms ? 'checked' : '') + '><span><b>Принимаю пользовательское соглашение</b><small>Подтверждаю, что ознакомился с условиями использования AUREX AI.</small></span></label><label class="consent-check"><input id="consent-privacy" type="checkbox" data-consent="privacy" ' + (state.consentPrivacy ? 'checked' : '') + '><span><b>Ознакомлен с политикой конфиденциальности</b><small>Понимаю, какие данные обрабатываются, где они хранятся и какие внешние сервисы участвуют в работе.</small></span></label><label class="consent-check"><input id="consent-personal-data" type="checkbox" data-consent="personalData" ' + (state.consentPersonalData ? 'checked' : '') + '><span><b>Даю согласие на обработку персональных данных</b><small>Отдельно ознакомился с целями, составом данных и условиями обработки, изложенными в документе согласия.</small></span></label><label class="consent-check consent-check-optional"><input id="consent-cloud-scan" type="checkbox" data-consent="cloudScan" ' + (state.consentCloudScan ? 'checked' : '') + '><span><b>Разрешаю автоматическую облачную проверку AUREX AI</b><small>Если включить её в настройках, выбранные файлы до 50 МБ будут загружаться на сервер AUREX AI в Ирландии (ЕС), проверяться и удаляться после анализа. Без этого выбора файлы остаются только на устройстве. Внешним антивирусным компаниям они не передаются.</small></span></label><button class="primary-button" data-legal-accept ' + (!checked ? 'disabled' : '') + '>Принять и продолжить <span>' + icon('arrow', 17) + '</span></button></section>' +
     '<p class="fine-print">Документы содержат поля оператора, которые необходимо заполнить до публичного запуска. Проверьте разделы документов перед подтверждением.</p>';
   return shell(content, 'Документы', 'Соглашения и конфиденциальность', true);
 }
@@ -371,7 +375,7 @@ function homePage() {
   const totalFindings = state.reports.reduce((sum, item) => sum + (item.counts?.high || 0) + (item.counts?.medium || 0), 0);
   const score = securityScore();
   const content = '<section class="greeting"><div class="eyebrow">PERSONAL FILE SECURITY</div><h1>Проверяйте спокойно.<br><span>Доверяйте фактам.</span></h1><p>Понятный анализ файлов и конкретные технические доказательства.</p></section>' +
-    '<section class="protection-card"><div class="protection-icon">' + icon('shield', 25) + '</div><div class="protection-copy"><small>ЛОКАЛЬНЫЙ СКАНЕР</small><b>Готов к проверке</b><span>Файлы анализируются на этом устройстве</span></div><span class="ready-dot"></span></section>' +
+    '<section class="protection-card"><div class="protection-icon">' + icon('shield', 25) + '</div><div class="protection-copy"><small>' + (state.settings.cloudScanEnabled === true ? 'LOCAL + AUREX CLOUD' : 'ЛОКАЛЬНЫЙ СКАНЕР') + '</small><b>Готов к проверке</b><span>' + (state.settings.cloudScanEnabled === true ? 'Локальный анализ и облачные правила AUREX' : 'Файлы анализируются на этом устройстве') + '</span></div><span class="ready-dot"></span></section>' +
     '<section class="score-card"><div class="score-ring" style="--score:' + (score ?? 0) + '"><b>' + (score === null ? '—' : score) + '</b><small>/ 100</small></div><div class="score-copy"><small>AUREX SECURITY SCORE</small><b>' + (score === null ? 'Ожидает данных' : score >= 80 ? 'Хорошие результаты проверок' : score >= 55 ? 'Есть поводы для внимания' : 'Обнаружены значимые признаки') + '</b><span>' + (score === null ? 'Появится после первой проверки' : 'Индекс последних ' + Math.min(state.reports.length, 10) + ' отчётов · не гарантия безопасности') + '</span></div></section>' +
     '<section class="quick-tools"><label class="search-field quick-search"><span>' + icon('search', 18) + '</span><input id="quick-search" type="search" placeholder="Поиск по имени, SHA-256 или формату" value="' + escapeHtml(state.quickSearch || '') + '"></label><div id="quick-search-results"></div><div class="quick-action-grid"><button data-page="scanner">' + icon('scan', 18) + '<span>Сканировать файл</span></button><button data-page="vault">' + icon('vault', 18) + '<span>История проверок</span></button><button data-page="update-center">' + icon('settings', 18) + '<span>Обновления</span></button></div></section>' +
     '<section class="stats-grid"><article class="stat-card"><small>Проверено файлов</small><b>' + state.reports.length + '</b><span>в этой истории</span></article><article class="stat-card"><small>Требуют внимания</small><b>' + totalFindings + '</b><span>серьёзные и средние признаки</span></article></section>' +
@@ -396,13 +400,13 @@ function progressCard() {
 }
 
 function scannerPage() {
-  const content = '<section class="page-intro"><div class="eyebrow">LOCAL STATIC INSPECTION</div><h1>Сканер файлов</h1><p>Проверка структуры, хеширование и поиск известных статических индикаторов. Файлы не отправляются в сеть.</p></section>' +
+  const content = '<section class="page-intro"><div class="eyebrow">' + (state.settings.cloudScanEnabled === true ? 'LOCAL + AUREX CLOUD INSPECTION' : 'LOCAL STATIC INSPECTION') + '</div><h1>Сканер файлов</h1><p>' + (state.settings.cloudScanEnabled === true ? 'Локальный статический анализ и дополнительная облачная проверка AUREX для файлов до 50 МБ. Загрузка выполняется автоматически после вашего предварительного согласия.' : 'Локальная проверка структуры, хеширование и поиск статических индикаторов. Облачная проверка отключена.') + '</p></section>' +
     '<section class="scanner-panel"><div class="panel-top"><div><small>ДОБАВЛЕНИЕ ФАЙЛОВ</small><h2>Выберите объекты анализа</h2></div><span class="panel-symbol">' + icon('scan', 23) + '</span></div>' +
     '<label class="drop-zone" for="file-picker" id="drop-zone"><span class="drop-symbol">' + icon('upload', 24) + '</span><b>Перетащите файлы сюда</b><span>или выберите их на устройстве</span><small>До ' + MAX_FILES + ' файлов · до ' + (MAX_FILE_SIZE / 1024 / 1024) + ' МБ каждый</small></label><input id="file-picker" type="file" multiple hidden>' +
     (state.queue.length ? '<div class="queue-heading"><b>Очередь анализа</b><span>' + state.queue.length + ' файлов · последовательная проверка</span></div><div class="queue-list">' + state.queue.map(fileRow).join('') + '</div>' + (!state.scanning ? '<button class="text-button queue-clear" data-clear-queue>Очистить очередь</button>' : '') : '') +
     '<button class="primary-button scan-button" id="start-scan" ' + (!state.queue.length || state.scanning ? 'disabled' : '') + '>' + (state.scanning ? 'АНАЛИЗ...' : 'НАЧАТЬ ПРОВЕРКУ') + '<span>' + icon('arrow', 17) + '</span></button>' +
     (state.scanning ? progressCard() : '') + '</section>' +
-    '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Приватность и ограничения</b></div><p>Файл обрабатывается локально. Сейчас доступны SHA-256, распознавание форматов, базовый разбор ZIP/APK и PE, PDF-маркеры и эвристический поиск строк. Облачные движки, YARA-базы и динамическая песочница ещё не подключены.</p></section>' +
+    '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Приватность и ограничения</b></div><p>Файл обрабатывается локально. Сейчас доступны SHA-256, распознавание форматов, базовый разбор ZIP/APK и PE, PDF-маркеры и эвристический поиск строк. Серверный движок AUREX Cloud Rules подключается отдельно; коммерческие антивирусные движки, полноценные YARA-базы и динамическая песочница пока не подключены.</p></section>' +
     '<section class="supported-card"><small>ПОДДЕРЖИВАЕМЫЕ КАТЕГОРИИ</small><div class="format-tags"><span>APK / ZIP</span><span>EXE / DLL</span><span>PDF</span><span>ELF</span><span>Office</span><span>Scripts</span><span>Images</span><span>Other files</span></div></section>';
   return shell(content, 'Сканер', 'Проверка на устройстве');
 }
@@ -453,9 +457,24 @@ function reportChecks(report) {
     if (report.pe.valid) checks.push(reportCheckRow('Секции и импорты PE', 'Получено секций: ' + (report.pe.sectionCount || 0) + '; импортируемых библиотек: ' + (report.pe.imports || []).length + '.', 'done'));
   }
   if (report.type?.id === 'pdf') checks.push(reportCheckRow('PDF-маркеры', 'Проверены строки и маркеры JavaScript, автоматических действий, Launch и вложений; полный разбор PDF не выполнялся.', 'partial'));
-  checks.push(reportCheckRow('Облачные антивирусные движки', 'Не подключены в текущей версии; файл не отправлялся внешним сервисам.', 'skip'));
+  if (report.cloudScan?.status === 'completed') checks.push(reportCheckRow('AUREX Cloud Engine', 'Серверные правила проверили ' + formatBytes(report.cloudScan.scannedBytes || 0) + '; найдено признаков: ' + (report.cloudScan.findings || []).length + '.', 'done'));
+  else if (report.cloudScan?.status === 'error') checks.push(reportCheckRow('AUREX Cloud Engine', report.cloudScan.message || 'Облачная проверка завершилась ошибкой.', 'failed'));
+  else if (report.cloudScan?.status === 'skipped') checks.push(reportCheckRow('AUREX Cloud Engine', report.cloudScan.reason || 'Облачная проверка не выполнялась.', 'skip'));
+  else checks.push(reportCheckRow('AUREX Cloud Engine', 'Облачная проверка не включена для этого файла.', 'skip'));
+  checks.push(reportCheckRow('Коммерческие антивирусные движки', 'Сторонние лицензированные AV-движки пока не подключены; результат AUREX Cloud Rules не является multi-engine verdict.', 'skip'));
   checks.push(reportCheckRow('Поведенческая песочница', 'Файл не запускался; поведение во время выполнения не исследовалось.', 'skip'));
   return '<section class="report-section report-checks-section"><div class="report-section-title"><div><small>МЕТОДЫ АНАЛИЗА</small><h2>Что именно проверено</h2></div><span class="count-badge">' + checks.length + '</span></div><div class="report-check-list">' + checks.join('') + '</div></section>';
+}
+
+
+function cloudScanSection(report) {
+  const cloud = report.cloudScan;
+  if (!cloud) return '';
+  const status = cloud.status === 'completed' ? 'Проверка завершена' : cloud.status === 'error' ? 'Ошибка проверки' : 'Не выполнялась';
+  const details = cloud.status === 'completed'
+    ? '<div class="report-detail-grid"><div><span>Движок</span><b>AUREX Cloud Rules</b></div><div><span>Обработано</span><b>' + formatBytes(cloud.scannedBytes || 0) + '</b></div><div><span>Обнаружено</span><b>' + (cloud.findings || []).length + '</b></div><div><span>Время</span><b>' + formatDate(cloud.checkedAt) + '</b></div></div><p>Это собственные серверные эвристические правила AUREX. Они не являются набором независимых коммерческих антивирусов.</p>'
+    : '<p>' + escapeHtml(cloud.reason || cloud.message || 'Для этого файла облачная проверка не выполнялась.') + '</p>';
+  return '<section class="report-section cloud-scan-card"><div class="report-section-title"><div><small>AUREX CLOUD SECURITY</small><h2>' + status + '</h2></div><span class="status-pill ' + (cloud.status === 'completed' ? 'neutral' : cloud.status === 'error' ? 'danger' : 'warning') + '">' + (cloud.status === 'completed' ? 'AUREX Cloud' : cloud.status === 'error' ? 'Ошибка' : 'Пропуск') + '</span></div>' + details + (cloud.limitations?.length ? '<ul>' + cloud.limitations.map(item => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>' : '') + '</section>';
 }
 
 function reportPage() {
@@ -470,7 +489,7 @@ function reportPage() {
       '<div class="report-detail-grid"><div><span>Размер</span><b>' + formatBytes(report.size) + '</b></div><div><span>Тип содержимого</span><b>' + escapeHtml(report.mime || 'Не указан') + '</b></div><div><span>Формат</span><b>' + escapeHtml(report.type?.label || 'Не определён') + '</b></div><div><span>Время проверки</span><b>' + formatDate(report.analyzedAt) + '</b></div></div>' +
       '<div class="report-hash-line"><span>SHA-256</span><code>' + escapeHtml(report.sha256 || '—') + '</code><button class="text-button" data-copy-hash="' + escapeHtml(report.sha256 || '') + '">Копировать</button></div>' +
     '</section>' +
-    reportChecks(report) +
+    reportChecks(report) + cloudScanSection(report) +
     '<section class="report-section report-findings-section"><div class="report-section-title"><div><small>РЕЗУЛЬТАТЫ СКАНИРОВАНИЯ</small><h2>Обнаруженные признаки</h2><p>Нажмите на пункт, чтобы увидеть доказательство, смещение и объяснение.</p></div><span class="count-badge">' + findings.length + '</span></div>' +
     (findings.length ? '<div class="report-finding-list">' + findings.map((item, index) => '<button class="report-finding-card" data-finding="' + index + '"><span class="severity-icon ' + item.severity + '">' + findingIcon(item.severity) + '</span><span class="report-finding-content"><span class="report-finding-heading"><b>' + escapeHtml(item.title) + '</b><em class="finding-level ' + item.severity + '">' + (item.severity === 'high' ? 'Высокий' : item.severity === 'medium' ? 'Средний' : item.severity === 'low' ? 'Низкий' : 'Информация') + '</em></span><span class="report-finding-explanation">' + escapeHtml(item.explanation || 'Требуется ручная проверка контекста.') + '</span><small>' + escapeHtml(item.source || report.name) + (Number.isFinite(item.offset) ? ' · смещение 0x' + item.offset.toString(16).toUpperCase() : '') + '</small></span>' + icon('arrow', 17) + '</button>').join('') + '</div>' : '<div class="report-no-findings"><span>' + icon('check', 20) + '</span><b>Активные правила ничего не обнаружили</b><p>Это означает только отсутствие совпадений в выполненных локальных проверках. Не исключает неизвестные угрозы или скрытый код.</p></div>') +
     '</section>' +
@@ -647,17 +666,18 @@ function settingsPage() {
     ['storeHistory', 'Сохранять историю проверок', 'Хранить отчёты и метаданные на устройстве'],
     ['saveAiHistory', 'Сохранять историю AI Analyst', 'Запоминать диалоги на этом устройстве и в синхронизации'],
     ['syncEnabled', 'Облачная синхронизация', 'Синхронизировать отчёты и настройки между устройствами'],
+    ['cloudScanEnabled', 'Облачная проверка AUREX', 'Автоматически проверять выбранные файлы на сервере AUREX (до 50 МБ)'],
     ['privacyNotice', 'Напоминания о приватности', 'Показывать предупреждения перед внешними AI-запросами']
   ];
   const syncLabel = state.syncStatus === 'syncing' ? 'Выполняется…' : state.syncStatus === 'synced' ? 'Синхронизировано' : state.syncStatus === 'error' ? 'Ошибка синхронизации' : 'Отключена';
   const accountLabel = state.user ? (state.user.email || 'Google аккаунт') : 'Гостевой режим';
   const content = '<section class="page-intro compact-intro"><div class="eyebrow">PREFERENCES & ACCOUNT</div><h1>Настройки</h1><p>Управление аккаунтом, данными, синхронизацией и приватностью.</p></section>' +
     '<section class="settings-account"><div><small>ТЕКУЩИЙ ПРОФИЛЬ</small><b>' + escapeHtml(accountLabel) + '</b><span>' + (state.user ? 'Аккаунт подключён' : 'Данные хранятся локально') + '</span></div>' + (state.user ? '<button class="text-button" data-sign-out>Выйти</button>' : '<button class="text-button" data-page="auth">Войти</button>') + '</section>' +
-    '<section class="settings-group"><div class="settings-group-title">ДАННЫЕ И ПРИВАТНОСТЬ</div><div class="settings-list">' + rows.map(row => '<label class="setting-row"><span><b>' + row[1] + '</b><small>' + row[2] + '</small></span><input type="checkbox" data-setting="' + row[0] + '" ' + (row[0] === 'syncEnabled' ? state.settings.syncEnabled === true : state.settings[row[0]] !== false) + '><i></i></label>').join('') + '</div></section>' +
+    '<section class="settings-group"><div class="settings-group-title">ДАННЫЕ И ПРИВАТНОСТЬ</div><div class="settings-list">' + rows.map(row => '<label class="setting-row"><span><b>' + row[1] + '</b><small>' + row[2] + '</small></span><input type="checkbox" data-setting="' + row[0] + '" ' + ((row[0] === 'syncEnabled' || row[0] === 'cloudScanEnabled') ? state.settings[row[0]] === true : state.settings[row[0]] !== false) + (row[0] === 'cloudScanEnabled' && (!state.user || state.settings.cloudScanConsent !== true) ? ' disabled' : '') + '><i></i></label>').join('') + '</div></section>' +
     '<section class="sync-status-card"><div><small>ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ</small><b>' + syncLabel + '</b><span>' + (state.user ? 'Данные аккаунта защищены правилами доступа пользователя.' : 'Войдите через Google и включите синхронизацию, чтобы использовать её.') + '</span></div><button class="secondary-button compact" data-sync-now ' + (!state.user || state.settings.syncEnabled !== true ? 'disabled' : '') + '>Синхронизировать</button></section>' +
     '<section class="settings-group"><div class="settings-group-title">УПРАВЛЕНИЕ ДАННЫМИ</div><div class="settings-action-list"><button data-export-data><span>' + icon('file', 18) + '</span><span><b>Экспортировать данные</b><small>Скачать локальные отчёты и настройки в JSON</small></span>' + icon('arrow', 16) + '</button><button data-clear-history><span>' + icon('trash', 18) + '</span><span><b>Очистить историю проверок</b><small>Удалить сохранённые локальные отчёты</small></span>' + icon('arrow', 16) + '</button>' + (state.user ? '<button data-delete-cloud><span>' + icon('lock', 18) + '</span><span><b>Удалить облачные данные</b><small>Удалить синхронизированную запись аккаунта</small></span>' + icon('arrow', 16) + '</button>' : '') + '</div></section>' +
     '<section class="settings-group"><div class="settings-group-title">ЮРИДИЧЕСКАЯ ИНФОРМАЦИЯ</div><div class="settings-action-list">' + Object.entries(LEGAL_DOCUMENTS).map(([key, doc]) => '<button data-legal-doc="' + key + '"><span>' + icon('file', 18) + '</span><span><b>' + escapeHtml(doc.title) + '</b><small>' + escapeHtml(doc.subtitle) + '</small></span>' + icon('arrow', 16) + '</button>').join('') + '</div></section>' +
-    '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Как работают данные</b></div><p>Исходные файлы проверяются локально и не загружаются в облако автоматически. Для синхронизации передаются только метаданные отчётов, настройки и история AI-чата. AI Analyst получает текст запроса и выбранный структурированный отчёт. Серверный проект размещён в Ирландии (ЕС); до публичного запуска необходимо проверить применимые требования к локализации и трансграничной передаче данных.</p></section>' +
+    '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Как работают данные</b></div><p>Локальная проверка всегда остаётся доступной. При отдельном согласии и включённой настройке «Облачная проверка AUREX» файлы до 50 МБ автоматически отправляются на сервер проекта в Ирландии (ЕС), проходят проверку AUREX Cloud Rules и удаляются после обработки. Эта функция доступна только после входа в аккаунт. Коммерческие сторонние антивирусные движки пока не подключены. Синхронизация отчётов и AI-чата настраивается отдельно. До публичного запуска необходимо проверить применимые требования к локализации и трансграничной передаче данных.</p></section>' +
     '<p class="fine-print">AUREX AI · версия 0.2.0 · юридические документы требуют заполнения реквизитов оператора перед публикацией.</p>';
   return shell(content, 'Настройки', 'Приватность и приложение', true);
 }
@@ -733,6 +753,126 @@ function updateProgress(info) {
   if (detail) detail.textContent = state.progress.detail;
 }
 
+
+function base64Utf8(value) {
+  const bytes = new TextEncoder().encode(value);
+  let binary = '';
+  for (let index = 0; index < bytes.length; index += 1) binary += String.fromCharCode(bytes[index]);
+  return btoa(binary);
+}
+
+async function uploadCloudFile(file, path, onProgress = () => {}) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.access_token) throw new Error('Для облачной проверки войдите через Google');
+  const contentType = file.type || 'application/octet-stream';
+  const metadata = [
+    'bucketName ' + base64Utf8(CLOUD_BUCKET),
+    'objectName ' + base64Utf8(path),
+    'contentType ' + base64Utf8(contentType),
+    'cacheControl ' + base64Utf8('60')
+  ].join(',');
+  const created = await fetch(CLOUD_TUS_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: 'Bearer ' + session.access_token,
+      'Tus-Resumable': '1.0.0',
+      'Upload-Length': String(file.size),
+      'Upload-Metadata': metadata
+    }
+  });
+  if (!created.ok) throw new Error('Не удалось создать облачную загрузку: HTTP ' + created.status);
+  const location = created.headers.get('Location');
+  if (!location) throw new Error('Хранилище не вернуло адрес продолжения загрузки');
+  const uploadUrl = new URL(location, CLOUD_TUS_ENDPOINT).toString();
+  const chunkSize = 6 * 1024 * 1024;
+  let offset = 0;
+  while (offset < file.size) {
+    const end = Math.min(file.size, offset + chunkSize);
+    const response = await fetch(uploadUrl, {
+      method: 'PATCH',
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: 'Bearer ' + session.access_token,
+        'Tus-Resumable': '1.0.0',
+        'Upload-Offset': String(offset),
+        'Content-Type': 'application/offset+octet-stream'
+      },
+      body: file.slice(offset, end)
+    });
+    if (!response.ok) throw new Error('Ошибка передачи файла в облако: HTTP ' + response.status);
+    offset = Number(response.headers.get('Upload-Offset') || end);
+    onProgress(Math.min(100, Math.round(offset / file.size * 100)));
+  }
+}
+
+async function scanFileInCloud(file, report, onProgress = () => {}) {
+  if (!state.user || state.settings.cloudScanConsent !== true || state.settings.cloudScanEnabled !== true) {
+    return { status: 'skipped', reason: 'Облачная проверка не включена или пользователь работает без аккаунта.' };
+  }
+  if (file.size > MAX_CLOUD_FILE_SIZE) {
+    return { status: 'skipped', reason: 'Файл больше 50 МБ. Текущий тариф Supabase Free ограничивает облачную загрузку 50 МБ; локальный анализ до 500 МБ продолжает работать.' };
+  }
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 100) || 'file.bin';
+  const path = state.user.id + '/' + crypto.randomUUID() + '-' + safeName;
+  let uploaded = false;
+  try {
+    onProgress({ stage: 'cloud-upload', progress: 5, detail: 'Защищённая загрузка в AUREX Cloud' });
+    await uploadCloudFile(file, path, percent => onProgress({
+      stage: 'cloud-upload',
+      progress: 5 + percent * 0.55,
+      detail: 'Передача файла на сервер AUREX: ' + percent + '%'
+    }));
+    uploaded = true;
+    onProgress({ stage: 'cloud-engine', progress: 65, detail: 'Серверный движок AUREX проверяет содержимое' });
+    const { data, error } = await supabase.functions.invoke('aurex-cloud-scan', {
+      body: { path, sha256: report.sha256, size: file.size, name: file.name }
+    });
+    if (error) throw new Error(error.message || 'Серверный движок недоступен');
+    if (!data || data.status !== 'completed') throw new Error(data?.message || 'Сервер не вернул подтверждённый результат');
+    onProgress({ stage: 'cloud-complete', progress: 96, detail: 'Облачный анализ AUREX завершён' });
+    return data;
+  } catch (error) {
+    if (uploaded) {
+      try { await supabase.storage.from(CLOUD_BUCKET).remove([path]); } catch {}
+    }
+    throw error;
+  }
+}
+
+function applyCloudFindings(report, cloud) {
+  report.cloudScan = cloud;
+  if (cloud.status !== 'completed') {
+    report.limitations.push(cloud.reason || cloud.message || 'Облачная проверка AUREX не была выполнена.');
+    return;
+  }
+  const existing = new Set(report.findings.map(item => item.id + ':' + (item.evidence || '')));
+  for (const item of cloud.findings || []) {
+    const key = 'cloud-' + item.id + ':' + (item.evidence || '');
+    if (existing.has(key)) continue;
+    report.findings.push({
+      ...item,
+      id: 'cloud-' + item.id,
+      source: 'AUREX Cloud Engine · ' + (item.source || 'Содержимое файла'),
+      engine: 'AUREX Cloud Rules',
+      kind: item.kind || 'cloud-static'
+    });
+    existing.add(key);
+  }
+  const rank = { high: 0, medium: 1, low: 2, info: 3 };
+  report.findings.sort((a, b) => (rank[a.severity] ?? 4) - (rank[b.severity] ?? 4));
+  report.counts = {
+    high: report.findings.filter(item => item.severity === 'high').length,
+    medium: report.findings.filter(item => item.severity === 'medium').length,
+    low: report.findings.filter(item => item.severity === 'low').length,
+    info: report.findings.filter(item => item.severity === 'info').length
+  };
+  report.score = Math.min(100, report.findings.reduce((sum, item) => sum + (item.severity === 'high' ? 28 : item.severity === 'medium' ? 13 : item.severity === 'low' ? 4 : 0), 0));
+  report.verdict = report.counts.high ? 'attention' : report.counts.medium ? 'review' : 'no-obvious';
+  for (const item of cloud.limitations || []) report.limitations.push(item);
+  report.limitations.push('Облачный результат получен от одного собственного эвристического движка AUREX Cloud Rules; независимые коммерческие AV-движки не подключены.');
+}
+
 async function startScan() {
   if (state.scanning || !state.queue.length) return;
   state.scanning = true;
@@ -750,10 +890,25 @@ async function startScan() {
       updateProgress(state.progress);
       try {
         const report = await analyzeFile(file, info => {
-          state.progress.percent = Math.min(99, ((index / files.length) * 100) + (info.progress / files.length));
+          state.progress.percent = Math.min(78, ((index / files.length) * 78) + (info.progress / files.length) * 0.78);
           state.progress.detail = info.detail;
           updateProgress(state.progress);
         });
+        if (state.settings.cloudScanEnabled === true) {
+          try {
+            const cloud = await scanFileInCloud(file, report, info => {
+              state.progress.percent = 78 + (info.progress / 100) * 20;
+              state.progress.detail = info.detail;
+              updateProgress(state.progress);
+            });
+            applyCloudFindings(report, cloud);
+          } catch (cloudError) {
+            console.error('AUREX cloud scan error:', file.name, cloudError);
+            applyCloudFindings(report, { status: 'error', message: cloudError?.message || 'Ошибка облачной проверки' });
+          }
+        } else {
+          applyCloudFindings(report, { status: 'skipped', reason: 'Облачная проверка отключена в настройках.' });
+        }
         state.reports.unshift(report);
         state.reports = state.reports.slice(0, 30);
         persistHistory();
@@ -781,7 +936,7 @@ async function startScan() {
     state.page = 'vault';
   }
   render();
-  if (lastReport) notify('Локальный анализ завершён');
+  if (lastReport) notify(lastReport.cloudScan?.status === 'completed' ? 'Локальный и облачный анализ завершены' : 'Локальный анализ завершён');
 }
 
 function bindEvents() {
@@ -799,12 +954,16 @@ function bindEvents() {
     if (input.dataset.consent === 'terms') state.consentTerms = input.checked;
     if (input.dataset.consent === 'privacy') state.consentPrivacy = input.checked;
     if (input.dataset.consent === 'personalData') state.consentPersonalData = input.checked;
+    if (input.dataset.consent === 'cloudScan') state.consentCloudScan = input.checked;
     const accept = $('[data-legal-accept]');
     if (accept) accept.disabled = !(state.consentTerms && state.consentPrivacy && state.consentPersonalData);
   }));
   document.querySelectorAll('[data-legal-accept]').forEach(button => button.addEventListener('click', () => {
     if (!state.consentTerms || !state.consentPrivacy || !state.consentPersonalData) return;
     localStorage.setItem(LEGAL_ACCEPT_KEY, JSON.stringify({ version: LEGAL_VERSION, acceptedAt: new Date().toISOString() }));
+    state.settings.cloudScanConsent = state.consentCloudScan === true;
+    state.settings.cloudScanEnabled = state.consentCloudScan === true;
+    persistSettings();
     if (state.user) {
       void saveLegalConsents();
       state.page = 'home';
@@ -982,6 +1141,17 @@ function bindEvents() {
     catch { notify('Не удалось скопировать'); }
   }));
   document.querySelectorAll('[data-setting]').forEach(input => input.addEventListener('change', () => {
+    if (input.dataset.setting === 'cloudScanEnabled' && input.checked && !state.user) {
+      input.checked = false;
+      notify('Для облачной проверки сначала войдите через Google');
+      return;
+    }
+    if (input.dataset.setting === 'cloudScanEnabled' && input.checked && state.settings.cloudScanConsent !== true) {
+      input.checked = false;
+      notify('Сначала разрешите облачную проверку в документах конфиденциальности');
+      go('legal');
+      return;
+    }
     if (input.dataset.setting === 'syncEnabled' && input.checked) {
       if (!state.user) {
         input.checked = false;

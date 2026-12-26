@@ -166,12 +166,14 @@ async function syncCloudData(showToast = false) {
 
 async function saveLegalConsents() {
   if (!state.user) return;
-  const marker = 'aurex-ai.consents-saved.' + state.user.id + '.' + LEGAL_VERSION;
+  const marker = 'aurex-ai.consents-saved.' + state.user.id + '.' + LEGAL_VERSION + '.cloud-' + (state.settings.cloudScanConsent === true ? 'yes' : 'no');
   if (localStorage.getItem(marker) === 'true') return;
   let accepted;
   try { accepted = JSON.parse(localStorage.getItem(LEGAL_ACCEPT_KEY) || 'null'); } catch { accepted = null; }
   if (!accepted || accepted.version !== LEGAL_VERSION) return;
-  const records = ['terms', 'privacy', 'personal_data'].map(document_type => ({
+  const consentTypes = ['terms', 'privacy', 'personal_data'];
+  if (state.settings.cloudScanConsent === true) consentTypes.push('cloud_file_scan');
+  const records = consentTypes.map(document_type => ({
     user_id: state.user.id,
     document_type,
     document_version: LEGAL_VERSION,

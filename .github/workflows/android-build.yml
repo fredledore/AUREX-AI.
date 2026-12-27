@@ -213,7 +213,7 @@ jobs:
           if "signingConfigs" in source and "aurex-release.keystore" in source:
               raise SystemExit("Release signing appears to be configured already; refusing duplicate patch")
           import re
-          pattern = r"buildTypes\\s*\\{\\s*release\\s*\\{"
+          pattern = r"buildTypes\s*\\{\s*release\s*\\{"
           replacement = '''signingConfigs {
               release {
                   storeFile file("aurex-release.keystore")
@@ -229,10 +229,10 @@ jobs:
           source, count = re.subn(pattern, replacement, source, count=1)
           if count != 1:
               raise SystemExit("Could not locate Android release buildType")
-          source, version_count = re.subn(r"versionCode\\s+\\d+", "versionCode 41", source, count=1)
+          source, version_count = re.subn(r"versionCode\s+\\d+", "versionCode 41", source, count=1)
           if version_count != 1:
               raise SystemExit("Could not set Android versionCode")
-          source, name_count = re.subn(r'versionName\\s+"[^"]+"', 'versionName "0.4.1"', source, count=1)
+          source, name_count = re.subn(r'versionName\s+"[^"]+"', 'versionName "0.4.1"', source, count=1)
           if name_count != 1:
               raise SystemExit("Could not set Android versionName")
           gradle.write_text(source, encoding="utf-8")

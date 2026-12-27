@@ -84,10 +84,17 @@ jobs:
               source = source.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\n" + import_line)
           if "registerPlugin(AurexAppInspectorPlugin.class)" not in source:
               on_create = re.search(r"(public\s+void\s+onCreate\s*\([^)]*\)\s*\{)", source)
-              if not on_create:
-                  raise SystemExit("MainActivity onCreate method not found")
-              pos = on_create.end()
-              source = source[:pos] + "\n        registerPlugin(AurexAppInspectorPlugin.class);" + source[pos:]
+              if on_create:
+                  pos = on_create.end()
+                  source = source[:pos] + "\n        registerPlugin(AurexAppInspectorPlugin.class);" + source[pos:]
+              else:
+                  if "import android.os.Bundle;" not in source:
+                      source = source.replace("package " + package_name + ";", "package " + package_name + ";\n\nimport android.os.Bundle;")
+                  class_end = source.rfind("}")
+                  if class_end < 0:
+                      raise SystemExit("MainActivity class body not found")
+                  method = "\n    @Override\n    public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(AurexAppInspectorPlugin.class);\n        super.onCreate(savedInstanceState);\n    }\n"
+                  source = source[:class_end] + method + source[class_end:]
           main_activity.write_text(source, encoding="utf-8")
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")

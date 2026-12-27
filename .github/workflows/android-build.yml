@@ -207,16 +207,33 @@ jobs:
           raw = base64.b64decode(os.environ["AUREX_KEYSTORE_BASE64"], validate=True)
           if len(raw) < 1024:
               raise SystemExit("Keystore file looks invalid")
-          Path("android/app/aurex-release.keystore").write_bytes(raw)
+          source_keystore = Path("android/app/aurex-release.jks")
+          source_keystore.write_bytes(raw)
+          pkcs12_keystore = Path("android/app/aurex-release.p12")
+          import subprocess
+          subprocess.run([
+              "keytool", "-importkeystore", "-noprompt",
+              "-srckeystore", str(source_keystore),
+              "-srcstoretype", "JKS",
+              "-srcstorepass", os.environ["AUREX_KEYSTORE_PASSWORD"],
+              "-srcalias", os.environ["AUREX_KEY_ALIAS"],
+              "-srckeypass", os.environ["AUREX_KEY_PASSWORD"],
+              "-destkeystore", str(pkcs12_keystore),
+              "-deststoretype", "PKCS12",
+              "-deststorepass", os.environ["AUREX_KEYSTORE_PASSWORD"],
+              "-destalias", os.environ["AUREX_KEY_ALIAS"],
+              "-destkeypass", os.environ["AUREX_KEY_PASSWORD"],
+          ], check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          source_keystore.unlink()
           gradle = Path("android/app/build.gradle")
           source = gradle.read_text(encoding="utf-8")
-          if "signingConfigs" in source and "aurex-release.keystore" in source:
+          if "signingConfigs" in source and "aurex-release.p12" in source:
               raise SystemExit("Release signing appears to be configured already; refusing duplicate patch")
           import re
           pattern = r"buildTypes\s*\{\s*release\s*\{"
           replacement = '''signingConfigs {
               release {
-                  storeFile file("aurex-release.keystore")
+                  storeFile file("aurex-release.p12")
                   storePassword System.getenv("AUREX_KEYSTORE_PASSWORD")
                   keyAlias System.getenv("AUREX_KEY_ALIAS")
                   keyPassword System.getenv("AUREX_KEY_PASSWORD")
@@ -237,7 +254,7 @@ jobs:
               raise SystemExit("Could not set Android versionName")
           gradle.write_text(source, encoding="utf-8")
           PY
-          printf '\nandroid/app/aurex-release.keystore\n' >> .gitignore
+          printf '\nandroid/app/aurex-release.jks\nandroid/app/aurex-release.p12\n' >> .gitignore
 
       - name: Build signed release APK
         if: ${{ env.AUREX_KEYSTORE_BASE64 != '' && env.AUREX_KEYSTORE_PASSWORD != '' && env.AUREX_KEY_ALIAS != '' && env.AUREX_KEY_PASSWORD != '' }}

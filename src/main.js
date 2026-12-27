@@ -18,7 +18,7 @@ const MAX_FILE_SIZE = 500 * 1024 * 1024;
 const MAX_CLOUD_FILE_SIZE = 50 * 1024 * 1024;
 const CLOUD_BUCKET = 'aurex-cloud-quarantine';
 const CLOUD_TUS_ENDPOINT = 'https://fslmcxlsfmqbdpprryob.storage.supabase.co/storage/v1/upload/resumable';
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.4.1';
 
 function hasLegalConsent() {
   try {
@@ -486,8 +486,7 @@ function cloudScanSection(report) {
   const details = cloud.status === 'completed'
     ? '<div class="report-detail-grid"><div><span>Движок</span><b>AUREX Cloud</b></div><div><span>Обработано</span><b>' + formatBytes(cloud.scannedBytes || 0) + '</b></div><div><span>Обнаружено</span><b>' + (cloud.findings || []).length + '</b></div><div><span>Время</span><b>' + formatDate(cloud.checkedAt) + '</b></div></div>'
     : '<p>' + escapeHtml(cloud.reason || cloud.message || 'Для этого файла облачная проверка не выполнялась.') + '</p>';
-  const technical = '<p>Облачная проверка использует собственные статические правила AUREX. Она не является независимым multi-engine-сканированием.</p>' + (cloud.limitations?.length ? '<ul>' + cloud.limitations.map(item => '<li>' + escapeHtml(item) + '</li>').join('') + '</ul>' : '');
-  return '<section class="report-section cloud-scan-card"><div class="report-section-title"><div><small>AUREX CLOUD SECURITY</small><h2>' + status + '</h2></div><span class="status-pill ' + (cloud.status === 'completed' ? 'neutral' : cloud.status === 'error' ? 'danger' : 'warning') + '">' + (cloud.status === 'completed' ? 'AUREX Cloud' : cloud.status === 'error' ? 'Ошибка' : 'Пропуск') + '</span></div>' + details + '<details class="report-method-details"><summary>Подробности облачной проверки</summary>' + technical + '</details></section>';
+  return '<section class="report-section cloud-scan-card"><div class="report-section-title"><div><small>AUREX CLOUD SECURITY</small><h2>' + status + '</h2></div><span class="status-pill ' + (cloud.status === 'completed' ? 'neutral' : cloud.status === 'error' ? 'danger' : 'warning') + '">' + (cloud.status === 'completed' ? 'AUREX Cloud' : cloud.status === 'error' ? 'Ошибка' : 'Пропуск') + '</span></div>' + details + '</section>';
 }
 
 function reportPage() {
@@ -507,7 +506,7 @@ function reportPage() {
     (findings.length ? '<div class="report-finding-list">' + findings.map((item, index) => '<button class="report-finding-card" data-finding="' + index + '"><span class="severity-icon ' + item.severity + '">' + findingIcon(item.severity) + '</span><span class="report-finding-content"><span class="report-finding-heading"><b>' + escapeHtml(item.title) + '</b><em class="finding-level ' + item.severity + '">' + (item.severity === 'high' ? 'Высокий' : item.severity === 'medium' ? 'Средний' : item.severity === 'low' ? 'Низкий' : 'Информация') + '</em></span><span class="report-finding-explanation">' + escapeHtml(item.explanation || 'Требуется ручная проверка контекста.') + '</span><small>' + escapeHtml(item.source || report.name) + ((item.occurrences || 1) > 1 ? ' · совпадений: ' + item.occurrences : '') + ((item.sources || []).length > 1 ? ' · ещё мест: ' + (item.sources.length - 1) : '') + (Number.isFinite(item.offset) ? ' · смещение 0x' + item.offset.toString(16).toUpperCase() : '') + '</small></span>' + icon('arrow', 17) + '</button>').join('') + '</div>' : '<div class="report-no-findings"><span>' + icon('check', 20) + '</span><b>' + (report.cloudScan?.status === 'completed' ? 'Локальные и облачные правила AUREX не нашли активных индикаторов' : 'Активные локальные правила ничего не обнаружили') + '</b><p>' + (report.cloudScan?.status === 'completed' ? 'Проверенные правила не обнаружили совпадений. Это не исключает неизвестные угрозы или скрытый код.' : 'Это означает только отсутствие совпадений в выполненных локальных проверках. Не исключает неизвестные угрозы или скрытый код.') + '</p></div>') +
     '</section>' +
     archiveSection(report) + peSection(report) +
-    '<section class="report-section report-limitations"><div class="report-section-title"><div><small>ПРОЗРАЧНОСТЬ РЕЗУЛЬТАТА</small><h2>Ограничения проверки</h2></div></div><ul>' + (report.limitations || []).map(text => '<li>' + escapeHtml(text) + '</li>').join('') + '</ul></section>' +
+    '<p class="report-result-note">Отчёт отражает только проверки, выполненные для этого файла. Отсутствие найденных индикаторов не гарантирует безопасность.</p>' +
     '<button class="secondary-button report-back-button" data-page="vault">Вернуться в историю</button>';
   return shell(content, 'Отчёт о проверке', 'Подробный анализ файла', true);
 }
@@ -692,11 +691,11 @@ function notificationsPage() {
 }
 
 function subscriptionPage() {
-  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX PREMIUM</div><h1>Больше глубины.<br><span>Больше контроля.</span></h1><p>Планы расширения возможностей AUREX AI.</p></section>' +
-    '<section class="plan-card"><div class="plan-label">БАЗОВЫЙ ДОСТУП</div><h2>Local Scan</h2><p>Локальный анализ, хеши, структура поддерживаемых форматов и история отчётов.</p><span class="plan-current">Доступен сейчас</span></section>' +
-    '<section class="plan-card premium-plan"><div class="plan-label">ПЛАНИРУЕТСЯ</div><h2>AUREX Premium</h2><p>Расширенные движки проверки, серверный AI-анализ, облачная репутация и расширенные forensic-отчёты.</p><span class="status-pill warning">Платежи ещё не подключены</span></section>' +
-    '<p class="fine-print">Тарифы, цены и покупки не активны. Они появятся только после подключения реальной серверной и платёжной инфраструктуры.</p>';
-  return shell(content, 'Подписка', 'Возможности AUREX', true);
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX PREMIUM</div><h1>Больше глубины.<br><span>Больше контроля.</span></h1><p>Расширенные возможности безопасности — в разработке.</p></section>' +
+    '<section class="plan-card"><div class="plan-label">БАЗОВЫЙ ДОСТУП</div><h2>Local Scan</h2><p>Локальный анализ, SHA-256, изучение структуры поддерживаемых форматов и история отчётов.</p><span class="plan-current">Доступен сейчас</span></section>' +
+    '<section class="plan-card premium-plan premium-coming-soon"><div class="plan-label">СЛЕДУЮЩИЙ ЭТАП</div><div class="premium-title-row"><h2>AUREX Premium</h2><span class="status-pill warning">Скоро</span></div><p>Расширенные возможности анализа, увеличенные лимиты файлов и дополнительные инструменты безопасности.</p><div class="premium-soon-note"><span class="premium-soon-dot"></span><span>Подписка готовится к запуску</span></div></section>' +
+    '<p class="fine-print">Оформление и оплата подписки пока недоступны. Цены, состав тарифов и условия продления будут опубликованы до запуска продаж.</p>';
+  return shell(content, 'Подписка', 'AUREX Premium', true);
 }
 
 

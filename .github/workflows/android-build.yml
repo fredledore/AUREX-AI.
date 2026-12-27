@@ -83,7 +83,7 @@ jobs:
           if import_line not in source:
               source = source.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\n" + import_line)
           if "registerPlugin(AurexAppInspectorPlugin.class)" not in source:
-              on_create = re.search(r"(public\s+void\s+onCreate\s*\\([^)]*\\)\s*\\{)", source)
+              on_create = re.search(r"(public\s+void\s+onCreate\s*\([^)]*\)\s*\{)", source)
               if not on_create:
                   raise SystemExit("MainActivity onCreate method not found")
               pos = on_create.end()

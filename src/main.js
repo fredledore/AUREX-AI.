@@ -778,6 +778,7 @@ function render() {
 function go(page) {
   state.page = page;
   render();
+  if (page === 'app-inspector' && state.inspectorLoadedAt === null && !state.inspectorLoading) window.setTimeout(() => refreshAppInspector(), 0);
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
 

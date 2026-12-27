@@ -2,6 +2,7 @@ import './style.css';
 import { analyzeFile, escapeHtml, formatBytes } from './core/analyzer.js';
 import { supabase, signInWithGoogle, registerAuthDeepLinks, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './auth.js';
 import { LEGAL_DOCUMENTS, LEGAL_VERSION, LEGAL_UPDATED } from './legal.js';
+import { isAppInspectorAvailable, loadInstalledApps } from './core/app-inspector.js';
 
 const $ = selector => document.querySelector(selector);
 const STORAGE_KEY = 'aurex-ai.history.v1';
@@ -17,7 +18,7 @@ const MAX_FILE_SIZE = 500 * 1024 * 1024;
 const MAX_CLOUD_FILE_SIZE = 50 * 1024 * 1024;
 const CLOUD_BUCKET = 'aurex-cloud-quarantine';
 const CLOUD_TUS_ENDPOINT = 'https://fslmcxlsfmqbdpprryob.storage.supabase.co/storage/v1/upload/resumable';
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.4.0';
 
 function hasLegalConsent() {
   try {
@@ -55,6 +56,12 @@ const state = {
   consentPrivacy: false,
   consentPersonalData: false,
   consentCloudScan: false,
+  inspectorApps: [],
+  inspectorLoading: false,
+  inspectorError: '',
+  inspectorSearch: '',
+  inspectorLoadedAt: null,
+  expandedInspectorPackage: '',
 };
 
 function loadHistory() {
@@ -379,6 +386,7 @@ function homePage() {
     '<section class="greeting"><div class="eyebrow">PERSONAL FILE SECURITY</div><h1>Проверяйте спокойно.<br><span>Доверяйте фактам.</span></h1><p>Понятный анализ файлов и конкретные технические доказательства.</p></section>' +
     '<section class="protection-card"><div class="protection-icon">' + icon('shield', 25) + '</div><div class="protection-copy"><small>' + (state.settings.cloudScanEnabled === true ? 'LOCAL + AUREX CLOUD' : 'ЛОКАЛЬНЫЙ СКАНЕР') + '</small><b>Готов к проверке</b><span>' + (state.settings.cloudScanEnabled === true ? 'Локальный анализ и облачные правила AUREX' : 'Файлы анализируются на этом устройстве') + '</span></div><span class="ready-dot"></span></section>' +
     '<section class="score-card"><div class="score-ring" style="--score:' + (score ?? 0) + '"><b>' + (score === null ? '—' : score) + '</b><small>/ 100</small></div><div class="score-copy"><small>AUREX SECURITY SCORE</small><b>' + (score === null ? 'Ожидает данных' : score >= 80 ? 'Хорошие результаты проверок' : score >= 55 ? 'Есть поводы для внимания' : 'Обнаружены значимые признаки') + '</b><span>' + (score === null ? 'Появится после первой проверки' : 'Индекс последних ' + Math.min(state.reports.length, 10) + ' отчётов · не гарантия безопасности') + '</span></div></section>' +
+    '<button class="inspector-shortcut" data-page="app-inspector"><span class="inspector-shortcut-icon">' + icon('smartphone', 21) + '</span><span><b>App Inspector</b><small>Проверить установленные приложения и их разрешения</small></span>' + icon('arrow', 18) + '</button>' +
     '<section class="quick-tools"><label class="search-field quick-search"><span>' + icon('search', 18) + '</span><input id="quick-search" type="search" placeholder="Поиск по имени, SHA-256 или формату" value="' + escapeHtml(state.quickSearch || '') + '"></label><div id="quick-search-results"></div><div class="quick-action-grid"><button data-page="scanner">' + icon('scan', 18) + '<span>Сканировать файл</span></button><button data-page="vault">' + icon('vault', 18) + '<span>История проверок</span></button></div></section>' +
     '<section class="stats-grid"><article class="stat-card"><small>Проверено файлов</small><b>' + state.reports.length + '</b><span>в этой истории</span></article><article class="stat-card"><small>Требуют внимания</small><b>' + totalFindings + '</b><span>серьёзные и средние признаки</span></article></section>' +
     '<section class="section-heading"><div><small>БЫСТРЫЙ ДОСТУП</small><h2>Проверка файла</h2></div><button class="text-button" data-page="scanner">Открыть сканер ' + icon('arrow', 15) + '</button></section>' +
@@ -667,6 +675,7 @@ function settingsPage() {
     '<section class="settings-account"><div><small>ТЕКУЩИЙ ПРОФИЛЬ</small><b>' + escapeHtml(accountLabel) + '</b><span>' + (state.user ? 'Аккаунт подключён' : 'Данные хранятся локально') + '</span></div>' + (state.user ? '<button class="text-button" data-sign-out>Выйти</button>' : '<button class="text-button" data-page="auth">Войти</button>') + '</section>' +
     '<section class="settings-group"><div class="settings-group-title">ДАННЫЕ И ПРИВАТНОСТЬ</div><div class="settings-list">' + rows.map(row => '<label class="setting-row"><span><b>' + row[1] + '</b><small>' + row[2] + '</small></span><input type="checkbox" data-setting="' + row[0] + '" ' + (((row[0] === 'syncEnabled' || row[0] === 'cloudScanEnabled') ? state.settings[row[0]] === true : state.settings[row[0]] !== false) ? 'checked' : '') + (row[0] === 'cloudScanEnabled' && (!state.user || state.settings.cloudScanConsent !== true) ? ' disabled' : '') + '><i></i></label>').join('') + '</div></section>' +
     '<section class="sync-status-card"><div><small>ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ</small><b>' + syncLabel + '</b><span>' + (state.user ? 'Данные аккаунта защищены правилами доступа пользователя.' : 'Войдите через Google и включите синхронизацию, чтобы использовать её.') + '</span></div><button class="secondary-button compact" data-sync-now ' + (!state.user || state.settings.syncEnabled !== true ? 'disabled' : '') + '>Синхронизировать</button></section>' +
+    '<section class="settings-group"><div class="settings-group-title">БЕЗОПАСНОСТЬ УСТРОЙСТВА</div><div class="settings-action-list"><button data-page="app-inspector"><span>' + icon('smartphone', 18) + '</span><span><b>App Inspector</b><small>Список приложений и запрошенные разрешения</small></span>' + icon('arrow', 16) + '</button></div></section>' +
     '<section class="settings-group"><div class="settings-group-title">УПРАВЛЕНИЕ ДАННЫМИ</div><div class="settings-action-list"><button data-export-data><span>' + icon('file', 18) + '</span><span><b>Экспортировать данные</b><small>Скачать локальные отчёты и настройки в JSON</small></span>' + icon('arrow', 16) + '</button><button data-clear-history><span>' + icon('trash', 18) + '</span><span><b>Очистить историю проверок</b><small>Удалить сохранённые локальные отчёты</small></span>' + icon('arrow', 16) + '</button>' + (state.user ? '<button data-delete-cloud><span>' + icon('lock', 18) + '</span><span><b>Удалить облачные данные</b><small>Удалить синхронизированную запись аккаунта</small></span>' + icon('arrow', 16) + '</button>' : '') + '</div></section>' +
     '<section class="settings-group"><div class="settings-group-title">ЮРИДИЧЕСКАЯ ИНФОРМАЦИЯ</div><div class="settings-action-list">' + Object.entries(LEGAL_DOCUMENTS).map(([key, doc]) => '<button data-legal-doc="' + key + '"><span>' + icon('file', 18) + '</span><span><b>' + escapeHtml(doc.title) + '</b><small>' + escapeHtml(doc.subtitle) + '</small></span>' + icon('arrow', 16) + '</button>').join('') + '</div></section>' +
     '<section class="method-card"><div class="method-title">' + icon('lock', 18) + '<b>Как работают данные</b></div><p>Локальная проверка всегда остаётся доступной. При отдельном согласии и включённой настройке «Облачная проверка AUREX» файлы до 50 МБ автоматически отправляются на сервер проекта в Ирландии (ЕС), проходят проверку AUREX Cloud Rules и удаляются после обработки. Эта функция доступна только после входа в аккаунт. Коммерческие сторонние антивирусные движки пока не подключены. Синхронизация отчётов и AI-чата настраивается отдельно. До публичного запуска необходимо проверить применимые требования к локализации и трансграничной передаче данных.</p></section>' +
@@ -690,6 +699,58 @@ function subscriptionPage() {
   return shell(content, 'Подписка', 'Возможности AUREX', true);
 }
 
+
+function inspectorRiskLabel(app) {
+  return app.riskLevel === 'attention' ? 'Повышенное внимание' : app.riskLevel === 'review' ? 'Проверить разрешения' : 'Без необычных разрешений';
+}
+
+function appInspectorList() {
+  const query = String(state.inspectorSearch || '').trim().toLowerCase();
+  const apps = state.inspectorApps.filter(app =>
+    String(app.name || '').toLowerCase().includes(query) ||
+    String(app.packageName || '').toLowerCase().includes(query)
+  );
+  if (!apps.length) return '<div class="empty-card"><span>' + icon('search', 22) + '</span><b>Ничего не найдено</b><p>Измените поисковый запрос.</p></div>';
+  return '<div class="inspector-app-list">' + apps.map(app => {
+    const expanded = state.expandedInspectorPackage === app.packageName;
+    const permissions = app.requestedPermissions || [];
+    const riskClass = app.riskLevel === 'attention' ? 'risk-high' : app.riskLevel === 'review' ? 'risk-medium' : 'risk-low';
+    const details = expanded
+      ? '<div class="inspector-details"><div class="inspector-meta-grid"><span><small>Пакет</small><b>' + escapeHtml(app.packageName) + '</b></span><span><small>Версия</small><b>' + escapeHtml(app.versionName || 'Не указана') + '</b></span><span><small>Источник установки</small><b>' + escapeHtml(app.installer || 'Не определён') + '</b></span><span><small>Тип</small><b>' + (app.systemApp ? 'Системное' : 'Пользовательское') + '</b></span></div><div class="inspector-permissions-title">ЗАПРОШЕННЫЕ РАЗРЕШЕНИЯ · ' + permissions.length + '</div>' + (permissions.length ? '<ul>' + permissions.map(permission => '<li>' + escapeHtml((app.permissionLabels || []).find((label, index) => permissions[index] === permission) || permission) + '</li>').join('') + '</ul>' : '<p>Приложение не запрашивает разрешений из AndroidManifest.</p>') + '<p class="inspector-disclaimer">Это разрешения, объявленные приложением, а не подтверждение того, что они выданы или использовались.</p></div>'
+      : '';
+    return '<article class="inspector-app-card"><button class="inspector-app-head" data-app-detail="' + escapeHtml(app.packageName) + '"><span class="inspector-app-icon">' + icon('app-window', 19) + '</span><span class="inspector-app-copy"><b>' + escapeHtml(app.name || app.packageName) + '</b><small>' + escapeHtml(app.packageName) + '</small><small>' + (app.systemApp ? 'Системное приложение' : 'Установленное приложение') + ' · ' + permissions.length + ' разреш.</small></span><span class="inspector-risk ' + riskClass + '">' + (app.riskLevel === 'attention' ? 'Внимание' : app.riskLevel === 'review' ? 'Проверить' : 'Обычный') + '</span><span class="inspector-chevron">' + icon(expanded ? 'chevron-up' : 'chevron-down', 16) + '</span></button>' + details + '</article>';
+  }).join('') + '</div>';
+}
+
+function appInspectorPage() {
+  const supported = isAppInspectorAvailable();
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">DEVICE SECURITY</div><h1>App Inspector</h1><p>Обзор приложений на устройстве и разрешений, которые они запрашивают.</p></section>' +
+    (!supported
+      ? '<section class="method-card"><div class="method-title">' + icon('smartphone', 19) + '<b>Нужна Android-версия</b></div><p>Этот раздел использует системный интерфейс Android и доступен в установленном приложении AUREX AI.</p></section>'
+      : '<section class="inspector-summary"><div><small>НАЙДЕНО ПРИЛОЖЕНИЙ</small><b>' + state.inspectorApps.length + '</b></div><div><small>ТРЕБУЮТ ПРОВЕРКИ</small><b>' + state.inspectorApps.filter(app => app.riskLevel !== 'low').length + '</b></div><button class="secondary-button compact" data-inspector-refresh ' + (state.inspectorLoading ? 'disabled' : '') + '>' + (state.inspectorLoading ? 'Сканирование…' : 'Обновить список') + '</button></section>' +
+      '<label class="search-field inspector-search"><span>' + icon('search', 18) + '</span><input id="inspector-search" type="search" placeholder="Поиск приложения или пакета" value="' + escapeHtml(state.inspectorSearch) + '"></label>' +
+      (state.inspectorError ? '<div class="method-card"><p>' + escapeHtml(state.inspectorError) + '</p></div>' : '') +
+      (state.inspectorLoading && !state.inspectorApps.length ? '<div class="empty-card"><span>' + icon('loader', 22) + '</span><b>Получаем список приложений</b><p>Читаем системные сведения Android.</p></div>' : '<div id="inspector-results">' + appInspectorList() + '</div>') +
+      '<section class="method-card inspector-method"><div class="method-title">' + icon('info', 18) + '<b>Что именно проверяется</b></div><p>AUREX показывает приложения с иконкой запуска, их версии, источник установки и разрешения, объявленные в манифесте. Оценка разрешений — ориентир для ручной проверки, а не вердикт о вирусе. Android не предоставляет этому приложению доступ к закрытому коду и приватным данным других приложений.</p></section>');
+  return shell(content, 'App Inspector', 'Приложения устройства', true);
+}
+
+async function refreshAppInspector() {
+  if (!isAppInspectorAvailable()) return;
+  state.inspectorLoading = true;
+  state.inspectorError = '';
+  render();
+  try {
+    state.inspectorApps = await loadInstalledApps();
+    state.inspectorLoadedAt = Date.now();
+  } catch (error) {
+    state.inspectorError = error?.message || 'Не удалось получить список приложений.';
+  } finally {
+    state.inspectorLoading = false;
+    render();
+  }
+}
+
 function render() {
   let html;
   if (state.page === 'welcome') html = welcomePage();
@@ -705,6 +766,7 @@ function render() {
   else if (state.page === 'profile') html = profilePage();
   else if (state.page === 'analytics') html = analyticsPage();
   else if (state.page === 'settings') html = settingsPage();
+  else if (state.page === 'app-inspector') html = appInspectorPage();
   else if (state.page === 'notifications') html = notificationsPage();
   else if (state.page === 'subscription') html = subscriptionPage();
   else html = homePage();
@@ -940,7 +1002,30 @@ async function startScan() {
   if (lastReport) notify(lastReport.cloudScan?.status === 'completed' ? 'Локальный и облачный анализ завершены' : 'Локальный анализ завершён');
 }
 
+function bindInspectorDetailEvents() {
+  document.querySelectorAll('[data-app-detail]').forEach(button => button.addEventListener('click', () => {
+    state.expandedInspectorPackage = state.expandedInspectorPackage === button.dataset.appDetail ? '' : button.dataset.appDetail;
+    const results = $('#inspector-results');
+    if (results) results.innerHTML = appInspectorList();
+    bindInspectorDetailEvents();
+  }));
+}
+
 function bindEvents() {
+  document.querySelectorAll('[data-inspector-refresh]').forEach(button => button.addEventListener('click', () => refreshAppInspector()));
+  document.querySelectorAll('[data-app-detail]').forEach(button => button.addEventListener('click', () => {
+    state.expandedInspectorPackage = state.expandedInspectorPackage === button.dataset.appDetail ? '' : button.dataset.appDetail;
+    const results = $('#inspector-results');
+    if (results) results.innerHTML = appInspectorList();
+    bindInspectorDetailEvents();
+  }));
+  const inspectorSearch = $('#inspector-search');
+  if (inspectorSearch) inspectorSearch.addEventListener('input', () => {
+    state.inspectorSearch = inspectorSearch.value;
+    const results = $('#inspector-results');
+    if (results) results.innerHTML = appInspectorList();
+    bindInspectorDetailEvents();
+  });
   document.querySelectorAll('[data-page]').forEach(button => button.addEventListener('click', () => go(button.dataset.page)));
   document.querySelectorAll('[data-intro-next]').forEach(button => button.addEventListener('click', () => {
     localStorage.setItem(FIRST_RUN_KEY, 'true');

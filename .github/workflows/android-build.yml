@@ -211,7 +211,7 @@ jobs:
           source_keystore.write_bytes(raw)
           pkcs12_keystore = Path("android/app/aurex-release.p12")
           import subprocess
-          subprocess.run([
+          result = subprocess.run([
               "keytool", "-importkeystore", "-noprompt",
               "-srckeystore", str(source_keystore),
               "-srcstoretype", "JKS",
@@ -223,7 +223,10 @@ jobs:
               "-deststorepass", os.environ["AUREX_KEYSTORE_PASSWORD"],
               "-destalias", os.environ["AUREX_KEY_ALIAS"],
               "-destkeypass", os.environ["AUREX_KEY_PASSWORD"],
-          ], check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          ], check=False, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+          if result.returncode != 0:
+              print(result.stdout)
+              raise SystemExit("Keystore conversion failed; see keytool message above.")
           source_keystore.unlink()
           gradle = Path("android/app/build.gradle")
           source = gradle.read_text(encoding="utf-8")

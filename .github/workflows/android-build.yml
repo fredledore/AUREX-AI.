@@ -70,24 +70,24 @@ jobs:
               raise SystemExit(f"Expected one MainActivity.java, found {len(java_files)}")
           main_activity = java_files[0]
           source = main_activity.read_text(encoding="utf-8")
-          package_match = re.search(r"^package\\s+([\\w.]+);", source, re.M)
+          package_match = re.search(r"^package\s+([\w.]+);", source, re.M)
           if not package_match:
               raise SystemExit("Cannot determine Android application package")
           package_name = package_match.group(1)
           plugin_source = Path("native/android/AurexAppInspectorPlugin.java").read_text(encoding="utf-8")
-          plugin_source = re.sub(r"^package\\s+[\\w.]+;", f"package {package_name};", plugin_source, count=1, flags=re.M)
+          plugin_source = re.sub(r"^package\s+[\w.]+;", f"package {package_name};", plugin_source, count=1, flags=re.M)
           plugin_path = main_activity.parent / "AurexAppInspectorPlugin.java"
           plugin_path.write_text(plugin_source, encoding="utf-8")
 
           import_line = f"import {package_name}.AurexAppInspectorPlugin;"
           if import_line not in source:
-              source = source.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\\n" + import_line)
+              source = source.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\n" + import_line)
           if "registerPlugin(AurexAppInspectorPlugin.class)" not in source:
-              on_create = re.search(r"(public\\s+void\\s+onCreate\\s*\\([^)]*\\)\\s*\\{)", source)
+              on_create = re.search(r"(public\s+void\s+onCreate\s*\\([^)]*\\)\s*\\{)", source)
               if not on_create:
                   raise SystemExit("MainActivity onCreate method not found")
               pos = on_create.end()
-              source = source[:pos] + "\\n        registerPlugin(AurexAppInspectorPlugin.class);" + source[pos:]
+              source = source[:pos] + "\n        registerPlugin(AurexAppInspectorPlugin.class);" + source[pos:]
           main_activity.write_text(source, encoding="utf-8")
 
           manifest = Path("android/app/src/main/AndroidManifest.xml")

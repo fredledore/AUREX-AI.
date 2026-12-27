@@ -17,6 +17,11 @@ jobs:
     name: Test and build Android APK
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    env:
+      AUREX_KEYSTORE_BASE64: ${{ secrets.AUREX_KEYSTORE_BASE64 }}
+      AUREX_KEYSTORE_PASSWORD: ${{ secrets.AUREX_KEYSTORE_PASSWORD }}
+      AUREX_KEY_ALIAS: ${{ secrets.AUREX_KEY_ALIAS }}
+      AUREX_KEY_PASSWORD: ${{ secrets.AUREX_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -184,3 +189,66 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Check release signing configuration
+        if: ${{ env.AUREX_KEYSTORE_BASE64 != '' || env.AUREX_KEYSTORE_PASSWORD != '' || env.AUREX_KEY_ALIAS != '' || env.AUREX_KEY_PASSWORD != '' }}
+        run: |
+          test -n "$AUREX_KEYSTORE_BASE64" || { echo "Missing AUREX_KEYSTORE_BASE64"; exit 1; }
+          test -n "$AUREX_KEYSTORE_PASSWORD" || { echo "Missing AUREX_KEYSTORE_PASSWORD"; exit 1; }
+          test -n "$AUREX_KEY_ALIAS" || { echo "Missing AUREX_KEY_ALIAS"; exit 1; }
+          test -n "$AUREX_KEY_PASSWORD" || { echo "Missing AUREX_KEY_PASSWORD"; exit 1; }
+
+      - name: Configure Android release signing
+        if: ${{ env.AUREX_KEYSTORE_BASE64 != '' && env.AUREX_KEYSTORE_PASSWORD != '' && env.AUREX_KEY_ALIAS != '' && env.AUREX_KEY_PASSWORD != '' }}
+        run: |
+          python - <<'PY'
+          import base64, os
+          from pathlib import Path
+          raw = base64.b64decode(os.environ["AUREX_KEYSTORE_BASE64"], validate=True)
+          if len(raw) < 1024:
+              raise SystemExit("Keystore file looks invalid")
+          Path("android/app/aurex-release.keystore").write_bytes(raw)
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text(encoding="utf-8")
+          if "signingConfigs" in source and "aurex-release.keystore" in source:
+              raise SystemExit("Release signing appears to be configured already; refusing duplicate patch")
+          import re
+          pattern = r"buildTypes\\s*\\{\\s*release\\s*\\{"
+          replacement = '''signingConfigs {
+              release {
+                  storeFile file("aurex-release.keystore")
+                  storePassword System.getenv("AUREX_KEYSTORE_PASSWORD")
+                  keyAlias System.getenv("AUREX_KEY_ALIAS")
+                  keyPassword System.getenv("AUREX_KEY_PASSWORD")
+              }
+          }
+
+          buildTypes {
+              release {
+                  signingConfig signingConfigs.release'''
+          source, count = re.subn(pattern, replacement, source, count=1)
+          if count != 1:
+              raise SystemExit("Could not locate Android release buildType")
+          source, version_count = re.subn(r"versionCode\\s+\\d+", "versionCode 41", source, count=1)
+          if version_count != 1:
+              raise SystemExit("Could not set Android versionCode")
+          source, name_count = re.subn(r'versionName\\s+"[^"]+"', 'versionName "0.4.1"', source, count=1)
+          if name_count != 1:
+              raise SystemExit("Could not set Android versionName")
+          gradle.write_text(source, encoding="utf-8")
+          PY
+          printf '\nandroid/app/aurex-release.keystore\n' >> .gitignore
+
+      - name: Build signed release APK
+        if: ${{ env.AUREX_KEYSTORE_BASE64 != '' && env.AUREX_KEYSTORE_PASSWORD != '' && env.AUREX_KEY_ALIAS != '' && env.AUREX_KEY_PASSWORD != '' }}
+        working-directory: android
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Upload signed release APK
+        if: ${{ env.AUREX_KEYSTORE_BASE64 != '' && env.AUREX_KEYSTORE_PASSWORD != '' && env.AUREX_KEY_ALIAS != '' && env.AUREX_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: AUREX-AI-signed-release-APK
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30

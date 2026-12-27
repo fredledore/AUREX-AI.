@@ -18,7 +18,7 @@ const MAX_FILE_SIZE = 500 * 1024 * 1024;
 const MAX_CLOUD_FILE_SIZE = 50 * 1024 * 1024;
 const CLOUD_BUCKET = 'aurex-cloud-quarantine';
 const CLOUD_TUS_ENDPOINT = 'https://fslmcxlsfmqbdpprryob.storage.supabase.co/storage/v1/upload/resumable';
-const APP_VERSION = '0.4.1';
+const APP_VERSION = '0.4.2';
 
 function hasLegalConsent() {
   try {
@@ -581,20 +581,10 @@ function aiMessageHtml(message) {
 }
 
 function aiPage() {
-  const report = activeReport();
-  const context = report ? '<div class="ai-context"><span class="ai-context-icon">' + icon('file', 17) + '</span><div><small>КОНТЕКСТ ПРОВЕРКИ</small><b>' + escapeHtml(report.name) + '</b><span>' + (report.findings?.length || 0) + ' признаков · ' + verdictText(report) + '</span></div><button class="text-button" data-report="' + escapeHtml(report.id) + '">Открыть</button></div>' : '';
-  const messages = state.aiMessages.length
-    ? state.aiMessages.map(aiMessageHtml).join('')
-    : '<div class="ai-welcome"><span class="ai-status-mark">' + icon('spark', 22) + '</span><b>Чем могу помочь?</b><p>Задайте вопрос о безопасности файла, APK, моде или попросите объяснить результат последней проверки.</p></div>';
-  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX INTELLIGENCE</div><h1>AI Analyst</h1><p>Технический помощник по анализу файлов и результатов проверки.</p></section>' +
-    '<div class="ai-chat-toolbar"><span class="status-pill ' + (state.aiSending ? 'warning' : 'neutral') + '">' + (state.aiSending ? 'Формируется ответ…' : 'Серверный AI-чат') + '</span><button class="text-button" data-clear-ai-chat ' + (!state.aiMessages.length || state.aiSending ? 'disabled' : '') + '>Очистить чат</button></div>' +
-    context +
-    '<section class="ai-chat-window" aria-live="polite">' + messages + (state.aiSending ? '<article class="ai-message assistant"><small>AUREX AI</small><p class="ai-typing">Анализирую запрос…</p></article>' : '') + '</section>' +
-    '<form class="ai-compose" id="ai-chat-form"><textarea id="ai-chat-input" rows="2" maxlength="2000" placeholder="Напишите вопрос…" ' + (state.aiSending ? 'disabled' : '') + '></textarea><button type="submit" aria-label="Отправить сообщение" ' + (state.aiSending ? 'disabled' : '') + '>' + icon('arrow', 18) + '</button></form>' +
-    '<p class="fine-print">В чат передаются текст сообщений и краткий технический отчёт, если он выбран. Сам файл и его содержимое не отправляются. Не используйте AI-ответ как единственное подтверждение безопасности.</p>';
-  return shell(content, 'AI Analyst', 'Контекстный анализ');
+  const content = '<section class="page-intro compact-intro"><div class="eyebrow">AUREX INTELLIGENCE</div><h1>AI Analyst</h1><p>Интеллектуальный анализ файлов и объяснение результатов проверки.</p></section>' +
+    '<section class="ai-coming-card"><span class="ai-coming-icon">' + icon('spark', 25) + '</span><span class="status-pill warning">Скоро</span><h2>AI Analyst готовится к запуску</h2><p>Мы дорабатываем AI-чат и подключение аналитического сервиса. Функция появится в одном из следующих обновлений AUREX AI.</p><div class="ai-coming-foot"><span class="ai-coming-dot"></span>Раздел временно недоступен</div></section>';
+  return shell(content, 'AI Analyst', 'Скоро будет добавлен');
 }
-
 async function sendAiMessage(text) {
   const question = String(text || '').trim();
   if (state.aiSending || question.length < 2) return;
@@ -723,17 +713,35 @@ function appInspectorList() {
 
 function appInspectorPage() {
   const supported = isAppInspectorAvailable();
+  const total = state.inspectorApps.length;
+  const attention = state.inspectorApps.filter(app => app.riskLevel === 'attention').length;
+  const review = state.inspectorApps.filter(app => app.riskLevel === 'review').length;
+  const checked = state.inspectorLoadedAt !== null && !state.inspectorLoading;
+  const summaryTone = attention ? 'danger' : review ? 'warning' : 'safe';
+  const summaryTitle = attention
+    ? 'Обнаружены приложения, требующие внимания'
+    : review
+      ? 'Есть приложения для дополнительной проверки'
+      : 'Подозрительных признаков не обнаружено';
+  const summaryText = attention
+    ? 'Некоторые приложения запрашивают разрешения или имеют особенности, которые стоит проверить.'
+    : review
+      ? 'Найдены необычные или чувствительные разрешения. Это не означает, что приложение заражено.'
+      : 'По проверенным сведениям об установленных приложениях необычных признаков не выявлено.';
+  const resultCard = checked
+    ? '<section class="inspector-result-card ' + summaryTone + '"><div class="inspector-result-icon">' + icon(attention ? 'alert' : 'shield', 22) + '</div><div class="inspector-result-copy"><b>' + summaryTitle + '</b><p>' + summaryText + '</p><small>Проверено приложений: ' + total + ' · Требуют внимания: ' + (attention + review) + '</small></div></section>'
+    : '';
   const content = '<section class="page-intro compact-intro"><div class="eyebrow">DEVICE SECURITY</div><h1>App Inspector</h1><p>Обзор приложений на устройстве и разрешений, которые они запрашивают.</p></section>' +
     (!supported
       ? '<section class="method-card"><div class="method-title">' + icon('smartphone', 19) + '<b>Нужна Android-версия</b></div><p>Этот раздел использует системный интерфейс Android и доступен в установленном приложении AUREX AI.</p></section>'
-      : '<section class="inspector-summary"><div><small>НАЙДЕНО ПРИЛОЖЕНИЙ</small><b>' + state.inspectorApps.length + '</b></div><div><small>ТРЕБУЮТ ПРОВЕРКИ</small><b>' + state.inspectorApps.filter(app => app.riskLevel !== 'low').length + '</b></div><button class="secondary-button compact" data-inspector-refresh ' + (state.inspectorLoading ? 'disabled' : '') + '>' + (state.inspectorLoading ? 'Сканирование…' : 'Обновить список') + '</button></section>' +
+      : '<section class="inspector-summary"><div class="inspector-summary-stats"><span><small>ПРИЛОЖЕНИЙ НАЙДЕНО</small><b>' + total + '</b></span><span><small>ТРЕБУЮТ ПРОВЕРКИ</small><b>' + (attention + review) + '</b></span></div><button class="secondary-button compact" data-inspector-refresh ' + (state.inspectorLoading ? 'disabled' : '') + '>' + (state.inspectorLoading ? 'Проверяем список…' : 'Обновить и проверить') + '</button></section>' +
+      resultCard +
       '<label class="search-field inspector-search"><span>' + icon('search', 18) + '</span><input id="inspector-search" type="search" placeholder="Поиск приложения или пакета" value="' + escapeHtml(state.inspectorSearch) + '"></label>' +
       (state.inspectorError ? '<div class="method-card"><p>' + escapeHtml(state.inspectorError) + '</p></div>' : '') +
       (state.inspectorLoading && !state.inspectorApps.length ? '<div class="empty-card"><span>' + icon('loader', 22) + '</span><b>Получаем список приложений</b><p>Читаем системные сведения Android.</p></div>' : '<div id="inspector-results">' + appInspectorList() + '</div>') +
-      '<section class="method-card inspector-method"><div class="method-title">' + icon('info', 18) + '<b>Что именно проверяется</b></div><p>AUREX показывает приложения с иконкой запуска, их версии, источник установки и разрешения, объявленные в манифесте. Оценка разрешений — ориентир для ручной проверки, а не вердикт о вирусе. Android не предоставляет этому приложению доступ к закрытому коду и приватным данным других приложений.</p></section>');
+      '<section class="method-card inspector-method"><div class="method-title">' + icon('info', 18) + '<b>Как читать результат</b></div><p>App Inspector оценивает список приложений и разрешения, объявленные в их манифестах. Это предварительная проверка настроек приложений, а не полноценное сканирование их файлов и поведения. Статус «без подозрительных признаков» не гарантирует отсутствие вирусов.</p></section>');
   return shell(content, 'App Inspector', 'Приложения устройства', true);
 }
-
 async function refreshAppInspector() {
   if (!isAppInspectorAvailable()) return;
   state.inspectorLoading = true;

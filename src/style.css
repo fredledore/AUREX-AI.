@@ -668,3 +668,11 @@ button:active:not(:disabled){transform:scale(.985)}
 .inspector-details .inspector-disclaimer{padding:10px;border-radius:10px;background:rgba(180,190,205,.05)}
 .inspector-method{margin-top:16px}
 @media(max-width:390px){.inspector-summary{flex-wrap:wrap}.inspector-summary .secondary-button{width:100%}.inspector-app-head{gap:8px;padding:11px}.inspector-risk{font-size:8px}}
+
+
+/* AUREX Premium coming-soon state */
+.premium-title-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.premium-title-row h2{margin:0}
+.premium-soon-note{display:flex;align-items:center;gap:9px;margin-top:16px;padding-top:13px;border-top:1px solid var(--line-soft);font-size:10px;color:var(--muted)}
+.premium-soon-dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px rgba(119,185,154,.09)}
+.report-result-note{margin:16px 0;padding:12px 14px;border:1px solid var(--line-soft);border-radius:11px;background:#111318;color:var(--muted);font-size:10px;line-height:1.55}

@@ -1,5 +1,5 @@
-export const LEGAL_VERSION = '1.1';
-export const LEGAL_UPDATED = '26 декабря 2026';
+export const LEGAL_VERSION = '1.2';
+export const LEGAL_UPDATED = '27 декабря 2026';
 
 export const LEGAL_DOCUMENTS = {
   agreement: {

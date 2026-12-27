@@ -105,7 +105,9 @@ jobs:
           queries = root.find("queries")
           if queries is None:
               queries = ET.Element("queries")
-              root.insert(0, queries)
+              application = root.find("application")
+              insert_at = list(root).index(application) if application is not None else len(root)
+              root.insert(insert_at, queries)
           intent = ET.SubElement(queries, "intent")
           ET.SubElement(intent, "action", {f"{{{android_ns}}}name": "android.intent.action.MAIN"})
           ET.SubElement(intent, "category", {f"{{{android_ns}}}name": "android.intent.category.LAUNCHER"})

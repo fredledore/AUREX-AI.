@@ -48,6 +48,6 @@ export function analyzeAppPermissions(input = []) {
     highRiskPermissions: high,
     mediumRiskPermissions: medium,
     riskLevel: high.length >= 2 ? 'attention' : high.length || medium.length >= 4 ? 'review' : 'low',
-    permissionLabels: permissions.map(permission => LABELS[permission] || permission.replace(/^android\\.permission\\./, '').replaceAll('_', ' ').toLowerCase())
+    permissionLabels: permissions.map(permission => LABELS[permission] || permission.replace(/^android\.permission\./, '').replaceAll('_', ' ').toLowerCase())
   };
 }
